@@ -39,6 +39,7 @@ from adx.db.store import CANDLES, Busy, Store
 from adx.decode.swap import PROTOCOL_NAMES
 from adx.ingest import Ingest
 from adx.market.enrich import Enricher
+from adx.market.pairs import read_pair
 from adx.social import Abuse, PgSocialStore, Social, SqliteSocialStore
 
 log = logging.getLogger(__name__)
@@ -283,12 +284,23 @@ def create_app(settings: Settings) -> FastAPI:
                       start: int | None = Query(None, ge=0, le=MAX_TS),
                       end: int | None = Query(None, ge=0, le=MAX_TS), denom: str = "usd"):
         """Candles from `start` up to `end` (epoch seconds; default: the last
-        300 intervals), at most 1000. Each opens at the previous close."""
+        300 intervals), at most 1000. Each opens at the previous close.
+        `denom`: usd, algo, or another asset's id for the pair (asset in
+        that asset: ETH in BTC), adx.market.pairs."""
         ing: Ingest = app.state.ingest
         if ing.store is None:
             raise HTTPException(503, "candles need the database")
+        quote = None
         if denom not in ("usd", "algo"):
-            raise HTTPException(400, "denom must be usd or algo")
+            if not (denom.isascii() and denom.isdigit() and len(denom) <= 19
+                    and int(denom) < 2**63):
+                raise HTTPException(400, "denom must be usd, algo or an asset id")
+            quote = int(denom)
+            if quote == asset_id:
+                raise HTTPException(400, "an asset in itself is always 1")
+            denom = "algo" if quote == 0 else str(quote)
+            if quote == 0:
+                quote = None
         secs = interval_seconds(interval)
         key = (asset_id, secs, start, end, denom)
         hit = candle_cache.get(key)
@@ -301,7 +313,10 @@ def create_app(settings: Settings) -> FastAPI:
         if (end - start) // secs > MAX_CANDLES:
             raise HTTPException(400, f"at most {MAX_CANDLES} candles at a time")
         try:
-            rows = await ing.store.candles(asset_id, secs, start, end, in_algo=denom == "algo")
+            if quote is None:
+                rows = await ing.store.candles(asset_id, secs, start, end, in_algo=denom == "algo")
+            else:
+                rows = await read_pair(ing.store, asset_id, quote, secs, start, end)
         except Busy:
             raise HTTPException(503, "busy: try again shortly", {"Retry-After": "5"}) from None
         out = _json({"asset": asset_id, "interval": secs, "denom": denom, "candles": rows})

@@ -13,13 +13,14 @@ import { SERIES, STUDY, type ColKey, type IndKey, type Plot, type StudyOut, type
 import { tcTheme, tcViewport } from "@/lib/chart/tc";
 import { renderTc, tcFrame, tcSegments, warnOnce, type TcFrame } from "@/lib/chart/tcdraw";
 import { logTicks, niceTicks, timeTicks } from "@/lib/chart/scale";
+import { withUnit, type Unit } from "@/lib/chart/fmt";
 import { fmtAmount, fmtUsd } from "@/lib/format";
 
 export type PaneKind = "price" | IndKey;
 /** A pane and its scale: lo and hi are the price's in scale space (log10
  * when log), a lower pane's its values (auto, or as the visitor set them). */
 export type Pane = { kind: PaneKind; top: number; h: number; lo: number; hi: number; manual: boolean };
-export type Unit = "usd" | "algo";
+export type { Unit };
 
 export type Geo = {
   w: number;
@@ -128,7 +129,7 @@ export function fmtSmall(v: number): string {
 }
 
 export function fmtVol(unit: Unit, v: number): string {
-  return unit === "usd" ? fmtUsd(v) : `Ⱥ${fmtAmount(v)}`;
+  return unit === "usd" ? fmtUsd(v) : withUnit(unit, fmtAmount(v));
 }
 
 /** A lower pane's value ↔ y (4 px kept clear at its top and bottom). */

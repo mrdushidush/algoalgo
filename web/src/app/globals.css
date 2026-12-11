@@ -574,6 +574,21 @@ body::before {
   70%, 100% { box-shadow: 0 0 0 7px transparent; }
 }
 .presence + .round-box { margin-left: 0; }
+
+/* ---------- search: any coin, pair or market, from any page ---------- */
+.search-btn {
+  display: inline-flex; align-items: center; gap: 8px; margin-left: auto;
+  min-width: 230px; padding: 6px 8px 6px 11px; border-radius: 10px;
+  border: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 80%, transparent);
+  color: var(--ink-2); font: inherit; font-size: 13px; cursor: pointer;
+}
+.search-btn:hover { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); color: var(--ink); }
+.search-btn .search-label { flex: 1; text-align: left; white-space: nowrap; }
+.search-btn kbd {
+  font: inherit; font-size: 11px; color: var(--ink-3); padding: 0 6px; border-radius: 5px;
+  border: 1px solid var(--border);
+}
+.search-btn + .presence { margin-left: 0; }
 .watchers { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
 .watchers .now { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; color: var(--ink); font-weight: 600; }
 .watchers .now i { width: 6px; height: 6px; border-radius: 50%; background: var(--good); animation: pulse 1.6s infinite; }
@@ -1106,6 +1121,9 @@ h1.heart-title { margin: 0; font-size: 14px; }
   .algo-spark { margin-left: auto; }
   .round-box { display: none; }
   .presence { margin-left: auto; }
+  .search-btn { min-width: 0; padding: 7px 9px; }
+  .search-btn .search-label, .search-btn kbd { display: none; }
+  .search-btn + .presence { margin-left: 0; }
   .support-btn { padding: 5px 11px; font-size: 12px; }
   /* Controls: one row that scrolls sideways instead of a wall of chips. */
   .controls { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px !important; }

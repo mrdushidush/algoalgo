@@ -21,7 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addAlert, moveAlert, removeAlert, useAlerts } from "@/lib/chart/alerts";
 import { CHART_KINDS, fillGaps, heikinAshi, INTERVALS, withLive, type Candle, type ChartKind, type IntervalKey } from "@/lib/chart/candles";
 import { isTwoPoint, newId, useDrawings, type Drawing, type Pt, type TcDrawing, type TwoPoint, type TwoPointKind } from "@/lib/chart/drawings";
-import { fmtUnit } from "@/lib/chart/fmt";
+import { fmtUnit, UNITS, unitOf, withUnit } from "@/lib/chart/fmt";
 import { cleanParams, type Series } from "@/lib/chart/indicators";
 import {
   COL_VAR, hasSettings, MENU_GROUPS, paneRange, shifted, STUDIES, STUDY, tcLook,
@@ -167,7 +167,8 @@ export function PriceChart({
 }: {
   sym: MarketKey;
   ticker: string;
-  live: { usd: number | null; algo: number | null };
+  /** The live price in the unit shown (and others, if at hand). */
+  live: Partial<Record<Unit, number | null>>;
   unit: Unit;
   onUnit: (u: Unit) => void;
 }) {
@@ -313,7 +314,7 @@ export function PriceChart({
   const bucket = Math.floor(nowSec / step);
   const wantFrom = (view.right ?? nowSec) - view.span * 1.3;
   const { rows: real, load, complete } = useCandles(sym, unit, fetchBase, step, wantFrom, floor);
-  const livePx = unit === "usd" ? live.usd : live.algo;
+  const livePx = live[unit] ?? null;
   const filled = useMemo(() => fillGaps(real, step), [real, step]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const rows = useMemo(() => withLive(filled, livePx, step, Date.now() / 1000), [filled, livePx, step, bucket]);
@@ -1371,7 +1372,7 @@ export function PriceChart({
     ctx.textBaseline = "alphabetic";
     ctx.textAlign = "left";
     const typeName = kind === "ha" ? " · Heikin Ashi" : "";
-    ctx.fillText(`${ticker} · ${iv.k} · ${unit === "usd" ? "USD" : "ALGO"}${typeName}`, 14, 21);
+    ctx.fillText(`${ticker} · ${iv.k} · ${unitOf(unit).label}${typeName}`, 14, 21);
     ctx.font = "12px system-ui, -apple-system, 'Segoe UI', sans-serif";
     ctx.fillStyle = col.ink2;
     const chg = visible ? `  ${fmtPct(visible.change, 2)} ${visible.label}` : "";
@@ -1558,8 +1559,17 @@ export function PriceChart({
           </div>
           {!hl && (
             <div className="seg" role="group" aria-label="Priced in">
-              <button aria-pressed={unit === "usd"} onClick={() => onUnit("usd")}>USD</button>
-              <button aria-pressed={unit === "algo"} onClick={() => onUnit("algo")}>ALGO</button>
+              {/* Each coin but itself: goETH in BTC is the ETH/BTC pair. */}
+              {UNITS.filter((u) => u.id !== asa).map((u) => (
+                <button
+                  key={u.k}
+                  aria-pressed={unit === u.k}
+                  onClick={() => onUnit(u.k)}
+                  title={u.k === "usd" ? "Priced in US dollars" : `${ticker}/${u.label}: priced in ${u.label}`}
+                >
+                  {u.label}
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -1568,6 +1578,7 @@ export function PriceChart({
       <div className="chart-bar">
         <button className="chip sym-chip" onClick={() => setSearch("")} title="Find another coin (or just type its ticker on the chart)">
           <SearchIcon /> {ticker}
+          {unit !== "usd" && <span className="faint">/{unitOf(unit).label}</span>}
         </button>
         <div className="seg" role="group" aria-label="Candle size">
           {INTERVALS.map((x) => (
@@ -1862,15 +1873,14 @@ function sameDay(a: number, b: number): boolean {
 
 /** An axis price: as many decimals as the ticks' spacing needs, no more. */
 function fmtTick(unit: Unit, v: number, d: number): string {
-  const sym = unit === "algo" ? "Ⱥ" : "$";
   const a = Math.abs(v);
   if (!(d > 0)) return fmtUnit(unit, v);
   if (a > 0 && a < 0.001) {
     const sig = clamp(Math.ceil(Math.log10(a / d)) + 1, 2, 6);
-    return `${sym}${smallNumber(v, sig)}`;
+    return withUnit(unit, smallNumber(v, sig));
   }
   const dec = clamp(Math.ceil(-Math.log10(d) - 1e-9), 0, 8);
-  return `${sym}${v.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec })}`;
+  return withUnit(unit, v.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec }));
 }
 
 /** A plot's color at candle i: a trend's follows its direction. */

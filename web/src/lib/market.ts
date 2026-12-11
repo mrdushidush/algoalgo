@@ -28,7 +28,9 @@ export function parseMarket(raw: string | null | undefined): MarketKey | null {
   return id == null ? null : String(id);
 }
 
-/** A market's page: /market?s= for Hyperliquid's, /coin?id= for an Algorand asset. */
-export function marketHref(k: MarketKey): string {
-  return isHl(k) ? `/market?s=${k}` : `/coin?id=${k}`;
+/** A market's page: /market?s= for Hyperliquid's, /coin?id= for an Algorand
+ * asset, priced in `q` if given (a chart unit: usd, algo, btc… lib/pairs.ts). */
+export function marketHref(k: MarketKey, q?: string): string {
+  if (isHl(k)) return `/market?s=${k}`;
+  return q ? `/coin?id=${k}&q=${q}` : `/coin?id=${k}`;
 }

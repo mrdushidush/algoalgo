@@ -8,7 +8,7 @@
 
 import { useSyncExternalStore } from "react";
 import { parseMarket, type MarketKey } from "@/lib/market";
-import type { Unit } from "./fmt";
+import { isUnit, type Unit } from "./fmt";
 
 export type Alert = {
   id: string;
@@ -32,7 +32,7 @@ function valid(a: unknown): a is Alert {
   const x = a as Alert;
   return (
     !!x && typeof x.id === "string" && typeof x.asset === "string" && parseMarket(x.asset) === x.asset &&
-    (x.unit === "usd" || x.unit === "algo") && isFinite(x.price) && x.price > 0 && (x.dir === "up" || x.dir === "down")
+    isUnit(x.unit) && isFinite(x.price) && x.price > 0 && (x.dir === "up" || x.dir === "down")
   );
 }
 

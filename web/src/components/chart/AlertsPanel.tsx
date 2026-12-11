@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { addAlert, clearFired, removeAlert, useAlerts, type Alert } from "@/lib/chart/alerts";
-import { fmtUnit, type Unit } from "@/lib/chart/fmt";
+import { fmtUnit, unitOf, type Unit } from "@/lib/chart/fmt";
 import { marketHref, type MarketKey } from "@/lib/market";
 import { unlockAudio } from "@/lib/sound";
 import { XIcon } from "./parts";
@@ -47,7 +47,7 @@ export function AlertsPanel({ asset, tk, unit, now, left }: { asset: MarketKey; 
     <div key={a.id} className={`al-row${a.fired ? " fired" : ""}`}>
       <span className="al-what">
         {link ? (
-          <Link href={marketHref(a.asset)} className="link">
+          <Link href={marketHref(a.asset, a.unit)} className="link">
             {a.tk}
           </Link>
         ) : (
@@ -73,8 +73,8 @@ export function AlertsPanel({ asset, tk, unit, now, left }: { asset: MarketKey; 
         }}
       >
         <label className="al-input">
-          <span className="faint">{unit === "algo" ? "Ⱥ" : "$"}</span>
-          <input type="number" inputMode="decimal" step="any" min="0" value={text} onChange={(e) => setText(e.target.value)} aria-label={`Alert price in ${unit === "algo" ? "ALGO" : "USD"}`} autoFocus />
+          <span className="faint">{unitOf(unit).sym || unitOf(unit).label}</span>
+          <input type="number" inputMode="decimal" step="any" min="0" value={text} onChange={(e) => setText(e.target.value)} aria-label={`Alert price in ${unitOf(unit).label}`} autoFocus />
         </label>
         <button className="chip primary" type="submit" disabled={!ok}>
           Add alert

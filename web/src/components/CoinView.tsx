@@ -6,9 +6,12 @@
 // tape beside it shows only its trades.
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { chg, fmtPx, fmtVal, USD, useDenom } from "@/lib/denom";
+import { fmtUnit, isUnit, unitOf } from "@/lib/chart/fmt";
+import { fmtPx, fmtVal, USD, useDenom } from "@/lib/denom";
 import { fmtAmount, fmtInt, loraAsset, tickerOf } from "@/lib/format";
+import { chgIn, pairHref, pairTicker, pxIn } from "@/lib/pairs";
 import { setPrefs } from "@/lib/prefs";
 import { useLive } from "@/lib/store";
 import { useTween } from "@/lib/tween";
@@ -47,21 +50,31 @@ function ago(ts: number, now: number): string {
 }
 
 export function CoinView({ id }: { id: number }) {
-  const a = useLive((s) => s.assets[id]);
+  // ALGO's own summary comes apart from the other coins'.
+  const a = useLive((s) => (id === ALGO ? s.algo ?? undefined : s.assets[id]));
   const m = useLive((s) => s.meta[id]);
   const status = useLive((s) => s.status);
   const algoUsd = useLive((s) => s.algoUsd);
   const d = useDenom();
-  // The currency itself (FOLKS in FOLKS) shows in USD.
-  const dd = id === d.id ? USD : d;
-  const shown = useTween(a?.p ?? null, 600);
-  const flash = useFlash(a?.p);
-  // The chart follows the chosen currency (ALGO or USD) until the visitor picks one.
-  const [picked, setUnit] = useState<Unit | null>(null);
-  const unit: Unit = picked ?? (d.key === "ALGO" ? "algo" : "usd");
+  const router = useRouter();
+  // What the page is priced in: ?q= (usd, algo, or a coin: ?q=btc is the
+  // pair in BTC), else the visitor's currency. Never the coin in itself.
+  const q = useSearchParams().get("q");
+  const own = (u: string | null | undefined): u is Unit => isUnit(u) && unitOf(u).id !== id;
+  const unit: Unit = own(q) ? q : own(d.key.toLowerCase()) ? (d.key.toLowerCase() as Unit) : "usd";
+  const setUnit = (u: Unit) => router.replace(pairHref(id, u), { scroll: false });
+  const px = useLive((s) => pxIn(s, id, unit));
+  const c5m = useLive((s) => chgIn(s, id, unit, "5m"));
+  const c1h = useLive((s) => chgIn(s, id, unit));
+  const shown = useTween(px, 600);
+  const flash = useFlash(px);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now() / 1000);
   const ticker = tickerOf(m, id);
+  // In a pair it's named for the coin it stands for: ETH/BTC (goETH in goBTC).
+  const pair = unit === "usd" ? null : `${pairTicker(m, id)}/${unitOf(unit).label}`;
+  const qid = unitOf(unit).id;
+  const qm = useLive((s) => (qid == null ? undefined : s.meta[qid]));
 
   // Watching this coin: the server counts it, the tape shows only its trades.
   useEffect(() => {
@@ -76,9 +89,12 @@ export function CoinView({ id }: { id: number }) {
   }, []);
 
   // The tab says what it is and where it trades.
+  // Every second too: a move from one coin's page to another's resets the
+  // title after this ran, and a pair's price can hold still for minutes.
   useEffect(() => {
-    document.title = a?.p != null ? `${ticker} ${fmtPx(dd, a.p)} · AlgoAlgo` : `${ticker} · AlgoAlgo`;
-  }, [ticker, a?.p, dd]);
+    const name = pair ?? ticker;
+    document.title = px != null ? `${name} ${fmtUnit(unit, px)} · AlgoAlgo` : `${name} · AlgoAlgo`;
+  }, [ticker, pair, px, unit, now]);
   useEffect(() => () => void (document.title = SITE_TITLE), []);
 
   const known = !!(a || m);
@@ -96,20 +112,26 @@ export function CoinView({ id }: { id: number }) {
         <AssetIcon meta={m} id={id} size={56} />
         <div className="coin-name">
           <h1>
-            {ticker} <Unverified m={m} />
+            {pair ?? ticker} <Unverified m={m} />
           </h1>
           <div className="muted">
-            {m?.name ?? (status === "live" ? `Asset ${id}` : "…")} ·{" "}
-            <a href={loraAsset(id)} target="_blank" rel="noreferrer" className="link" title="Open it on Lora, the block explorer">
-              ASA {id} ↗
-            </a>
+            {m?.name ?? (status === "live" ? `Asset ${id}` : "…")}
+            {/* The coin a pair is quoted in, as it trades here: goBTC for BTC. */}
+            {qid != null && qid !== ALGO ? ` in ${tickerOf(qm, qid)}` : ""} ·{" "}
+            {id === ALGO ? (
+              <span>Algorand&apos;s own coin</span>
+            ) : (
+              <a href={loraAsset(id)} target="_blank" rel="noreferrer" className="link" title="Open it on Lora, the block explorer">
+                ASA {id} ↗
+              </a>
+            )}
           </div>
         </div>
         <div className="coin-price">
-          <span className={`algo-price num ${flash}`}>{shown != null ? fmtPx(dd, shown) : "—"}</span>
+          <span className={`algo-price num ${flash}`}>{shown != null ? fmtUnit(unit, shown) : "—"}</span>
           <span className="coin-chg">
-            <Delta c={chg(dd, a?.c5m, "5m")} digits={2} /> <span className="faint">5m</span>
-            <Delta c={chg(dd, a?.c1h)} digits={2} /> <span className="faint">1h</span>
+            <Delta c={c5m} digits={2} /> <span className="faint">5m</span>
+            <Delta c={c1h} digits={2} /> <span className="faint">1h</span>
           </span>
         </div>
         <span className="spacer" />
@@ -134,7 +156,7 @@ export function CoinView({ id }: { id: number }) {
       <div className="coin-grid">
         <div className="left">
           <Boundary name="chart">
-            <PriceChart sym={String(id)} ticker={ticker} live={{ usd: a?.p ?? null, algo: priceAlgo }} unit={unit} onUnit={setUnit} />
+            <PriceChart sym={String(id)} ticker={pair ? pairTicker(m, id) : ticker} live={{ [unit]: px }} unit={unit} onUnit={setUnit} />
           </Boundary>
 
           <section className="card coin-stats">

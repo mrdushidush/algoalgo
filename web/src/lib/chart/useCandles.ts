@@ -19,6 +19,7 @@ import { API_URL } from "@/lib/store";
 import { HL_KEEP, followCandles, hlCandles } from "@/lib/hl/client";
 import { hlCoin, isHl, type MarketKey } from "@/lib/market";
 import { aggregate, apiInterval, mergeCandles, type Candle } from "./candles";
+import { unitParam, type Unit } from "./fmt";
 
 /** AlgoAlgo's storage began 2026-12-03 ~17:30 UTC: nothing to ask for before that day. */
 export const DATA_START = Date.UTC(2026, 11, 3) / 1000;
@@ -40,11 +41,11 @@ export function windowStart(sym: MarketKey, base: number): number {
 
 async function fetchPage(sym: MarketKey, unit: Unit, base: number, start: number, end: number, signal?: AbortSignal): Promise<Candle[]> {
   if (isHl(sym)) return hlCandles(hlCoin(sym), base, start, end, signal);
-  const j = (await getJson(`${API_URL}/v1/assets/${sym}/candles?interval=${apiInterval(base)}&start=${start}&end=${end}&denom=${unit}`, signal)) as { candles: Candle[] };
+  const j = (await getJson(`${API_URL}/v1/assets/${sym}/candles?interval=${apiInterval(base)}&start=${start}&end=${end}&denom=${unitParam(unit)}`, signal)) as { candles: Candle[] };
   return j.candles ?? [];
 }
 
-export type Unit = "usd" | "algo";
+export type { Unit };
 
 export type CandleLoad = {
   key: string;

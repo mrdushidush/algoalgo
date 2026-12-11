@@ -6,24 +6,44 @@
 // largest coins), Stonks (Nasdaq-100 and S&P 500 first, then the largest US
 // companies) and Metals, all but the first Hyperliquid perps (sections.ts);
 // then whatever else Hyperliquid lists. Any Algorand asset also opens by its id.
+// Pairs too: "eth/btc" or "algo btc" opens that coin priced in the other
+// (lib/pairs.ts), and the empty search lists the usual ones.
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fmtUnit } from "@/lib/chart/fmt";
+import { fmtUnit, UNITS, unitOf, type Unit } from "@/lib/chart/fmt";
 import { parseCoinId } from "@/lib/coin";
 import { chg, fmtPx, useDenom } from "@/lib/denom";
 import { tickerOf } from "@/lib/format";
 import { getTick, loadMarkets, onTicks, type Group, type HlMarket } from "@/lib/hl/client";
 import { MORE, SECTIONS } from "@/lib/hl/sections";
 import { marketHref, type MarketKey } from "@/lib/market";
+import { chgIn, pairHref, PAIRS, pairTicker, pxIn } from "@/lib/pairs";
 import { API_URL, live, useLive } from "@/lib/store";
+import { ALGO } from "@/lib/types";
 import { AssetIcon, TickerIcon, Unverified } from "../AssetIcon";
 import { Delta } from "../Delta";
 
 type Row =
   | { kind: "head"; label: string }
   | { kind: "hl"; key: MarketKey; m: HlMarket }
-  | { kind: "algo"; key: MarketKey; id: number };
+  | { kind: "algo"; key: MarketKey; id: number }
+  | { kind: "pair"; key: string; id: number; q: Unit };
+
+const pairRow = (id: number, q: Unit): Row => ({ kind: "pair", key: `pair-${id}-${q}`, id, q });
+
+/** "eth/btc", "algo btc", "sol/": a pair's two halves, else null. */
+function splitPair(s: string): [string, string] | null {
+  const m = /^\s*([^\s/]+)\s*(?:\/\s*|\s+)([^\s/]*)\s*$/.exec(s);
+  return m ? [m[1], m[2]] : null;
+}
+
+/** The quotes a typed half names: usd (or usdc), algo, btc… ("" names them all). */
+function quotesFor(t: string): Unit[] {
+  // As they trade here: goBTC, goETH, wSOL.
+  const s = t === "usdc" ? "usd" : t.replace(/^go(?=btc|eth)/, "").replace(/^w(?=sol)/, "");
+  return UNITS.filter((u) => u.k.startsWith(s)).map((u) => u.k);
+}
 
 // The Hyperliquid sections, after Algo ASAs, each in its own order.
 const HEADS = [...SECTIONS, MORE];
@@ -37,6 +57,8 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
   const [, setTicks] = useState(0);
   const meta = useLive((s) => s.meta);
   const assets = useLive((s) => s.assets);
+  const algo = useLive((s) => s.algo);
+  const algoUsd = useLive((s) => s.algoUsd);
   const d = useDenom();
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
@@ -71,6 +93,8 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
       if (algo.length) {
         out.push({ kind: "head", label: "Algo ASAs" });
         for (const id of algo) out.push({ kind: "algo", key: String(id), id });
+        out.push({ kind: "head", label: "Pairs on Algorand" });
+        for (const [id, qu] of PAIRS) out.push(pairRow(id, qu));
       }
       for (const { label, has, order } of HEADS) {
         const ms = markets.filter(has).sort((a, b) => order(a) - order(b) || b.vol - a.vol);
@@ -80,10 +104,37 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
       }
       return out;
     }
+    const vol = (id: number) => (id === ALGO ? Infinity : assets[id]?.v ?? 0);
+    // "eth/btc": the coins the first half names, each in the quotes the second does.
+    const halves = splitPair(s);
+    if (halves) {
+      const [bt, qt] = halves;
+      const qs = quotesFor(qt);
+      const bases = new Map<number, number>(); // asset id -> score
+      for (const u of UNITS) if (u.id != null && (u.k === bt || quotesFor(bt).includes(u.k))) bases.set(u.id, u.k === bt ? 100 : 75);
+      for (const id of algoIds) {
+        const tk = tickerOf(meta[id], id).toLowerCase();
+        let sc = tk === bt ? 90 : tk.startsWith(bt) ? 70 : 0;
+        if (!sc) continue;
+        if (meta[id]?.listed !== true) sc -= 15;
+        if ((bases.get(id) ?? 0) < sc) bases.set(id, sc);
+      }
+      const ranked = [...bases].sort((a, b) => b[1] - a[1] || vol(b[0]) - vol(a[0])).slice(0, 4);
+      const out: Row[] = [];
+      for (const [id] of ranked) for (const qu of qs) if (unitOf(qu).id !== id) out.push(pairRow(id, qu));
+      // Not a pair after all ("s&p 500"): search it as typed.
+      if (out.length) return out;
+    }
     type Hit = { row: Row; score: number; order: number; rank: number; vol: number };
     const hits: Hit[] = [];
     const score = (tk: string, name: string) =>
       tk === s ? 100 : tk.startsWith(s) ? 80 : tk.includes(s) ? 60 : name.includes(s) ? 40 : 0;
+    // The usual pairs either half of which it names, after the coins themselves.
+    for (const [id, qu] of PAIRS) {
+      const b = pairTicker(meta[id], id).toLowerCase();
+      if (b.startsWith(s) || unitOf(qu).label.toLowerCase().startsWith(s))
+        hits.push({ row: pairRow(id, qu), score: 35, order: 6, rank: 1000, vol: 0 });
+    }
     for (const m of markets) {
       let sc = score(m.ticker.toLowerCase(), m.name.toLowerCase());
       if (!sc && m.coin.toLowerCase() === s) sc = 100; // "xyz:aapl"
@@ -114,10 +165,11 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
     list.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" });
   }, [sel]);
 
-  const open = (key: MarketKey) => {
+  const open = (r: Exclude<Row, { kind: "head" }>) => {
     close();
-    router.push(marketHref(key));
+    router.push(r.kind === "pair" ? pairHref(r.id, r.q) : marketHref(r.key));
   };
+  const st = { algo, assets, algoUsd };
 
   let i = -1;
   return (
@@ -128,8 +180,8 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
             ref={input}
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Ticker or name: BTC, AAPL, gold…"
-            aria-label="Ticker or name"
+            placeholder="Ticker, name or pair: BTC, AAPL, gold, eth/btc…"
+            aria-label="Ticker, name or pair"
             aria-controls="sym-list"
             aria-activedescendant={picks[sel] ? `sym-${picks[sel].key}` : undefined}
             onKeyDown={(e) => {
@@ -144,7 +196,7 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
                 setSel((x) => Math.max(0, x - 1));
               } else if (e.key === "Enter" && picks[sel]) {
                 e.preventDefault();
-                open(picks[sel].key);
+                open(picks[sel]);
               }
             }}
           />
@@ -161,8 +213,29 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
               "aria-selected": n === sel,
               className: "sym-row",
               onPointerEnter: () => setSel(n),
-              onClick: () => open(r.key),
+              onClick: () => open(r),
             } as const;
+            if (r.kind === "pair") {
+              const qid = unitOf(r.q).id;
+              const px = pxIn(st, r.id, r.q);
+              return (
+                <button key={r.key} {...props}>
+                  <AssetIcon meta={meta[r.id]} id={r.id} size={24} />
+                  <span className="sym-name">
+                    <b>
+                      {pairTicker(meta[r.id], r.id)}/{unitOf(r.q).label}
+                    </b>
+                    <span className="faint">
+                      {tickerOf(meta[r.id], r.id)}
+                      {qid == null ? " in US dollars" : ` in ${qid === ALGO ? "ALGO" : tickerOf(meta[qid], qid)}`} · Algorand
+                    </span>
+                  </span>
+                  <span className="sym-px num">
+                    {px != null ? fmtUnit(r.q, px) : ""} {px != null && <Delta c={chgIn(st, r.id, r.q)} digits={2} />}
+                  </span>
+                </button>
+              );
+            }
             if (r.kind === "hl") {
               const m = r.m;
               const t = getTick(m.coin);
@@ -184,7 +257,7 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
               );
             }
             const m = meta[r.id];
-            const a = assets[r.id];
+            const a = r.id === ALGO ? algo : assets[r.id];
             return (
               <button key={r.key} {...props}>
                 <AssetIcon meta={m} id={r.id} size={24} />

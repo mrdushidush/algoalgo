@@ -12,6 +12,7 @@ import { Delta } from "./Delta";
 import { Sparkline } from "./Sparkline";
 import { AssetIcon } from "./AssetIcon";
 import { DenomSwitch } from "./FocusBar";
+import { SearchButton } from "./SearchButton";
 import { SectionBar, type PageSection } from "./SectionTabs";
 import { Presence } from "./Social";
 import { SupportButton } from "./Support";
@@ -103,6 +104,7 @@ export function Header({ section }: { section: PageSection }) {
             </span>
           )}
         </div>
+        <SearchButton />
         <Presence />
         <div className="round-box">
           <span className="label">Round</span>

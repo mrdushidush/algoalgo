@@ -10,10 +10,11 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import type { DrawingOptions } from "@tradecanvas/commons";
+import { isUnit, type Unit } from "./fmt";
 
 /** A point: a time (s) and a price. A tool kept to the screen holds shares of the plot instead (tcdraw.ts). */
 export type Pt = { t: number; p: number };
-export type Unit = "usd" | "algo";
+export type { Unit };
 
 /** A drawing's color, as a theme token, so it follows light and dark. */
 export const DRAW_COLORS = ["ink", "accent", "ind1", "ind2", "up", "down"] as const;
@@ -83,7 +84,7 @@ const TWO = new Set(["trend", "ray", "fib", "rect"]);
 function valid(d: unknown): d is Drawing {
   const x = d as TwoPoint;
   const pt = (p: Pt | undefined) => !!p && isFinite(p.t) && isFinite(p.p) && p.p > 0;
-  if (!x || (x.unit !== "usd" && x.unit !== "algo")) return false;
+  if (!x || !isUnit(x.unit)) return false;
   if ((x as Drawing).kind === "tc") {
     // Shares of the plot can be 0: only finite here; a tool we don't have is skipped when drawn.
     const t = d as TcDrawing;

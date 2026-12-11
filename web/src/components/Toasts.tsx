@@ -115,7 +115,7 @@ export function Toasts({ chain = true }: { chain?: boolean }) {
                 </div>
                 <div className="s">
                   Now {fmtUnit(al.unit, al.fired?.px)} · your alert ·{" "}
-                  <Link href={marketHref(al.asset)} className="link">
+                  <Link href={marketHref(al.asset, al.unit)} className="link">
                     open the chart
                   </Link>
                 </div>

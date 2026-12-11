@@ -11,9 +11,9 @@ import { checkAlerts, onAlertFired, useAlerts } from "@/lib/chart/alerts";
 import { fmtUnit, type Unit } from "@/lib/chart/fmt";
 import { dexOf, followMids, getTick, onTicks } from "@/lib/hl/client";
 import { asaOf, hlCoin, isHl, marketHref, type MarketKey } from "@/lib/market";
+import { pxIn } from "@/lib/pairs";
 import { alertSound } from "@/lib/sound";
 import { API_URL, live } from "@/lib/store";
-import { ALGO } from "@/lib/types";
 
 /** A market's price now, from its live feed (null if it isn't in it). */
 export function livePrice(asset: MarketKey, unit: Unit): number | null {
@@ -22,11 +22,7 @@ export function livePrice(asset: MarketKey, unit: Unit): number | null {
   const s = live.state;
   // Only on live prices: while catching up, they can be minutes old.
   if (id == null || s.status !== "live") return null;
-  if (id === ALGO) return unit === "usd" ? s.algoUsd : 1;
-  const a = s.assets[id];
-  if (!a) return null;
-  if (unit === "usd") return a.p;
-  return a.pa ?? (a.p != null && s.algoUsd ? a.p / s.algoUsd : null);
+  return pxIn(s, id, unit);
 }
 
 export function AlertWatcher() {
@@ -65,7 +61,7 @@ export function AlertWatcher() {
         });
         n.onclick = () => {
           window.focus();
-          const href = marketHref(a.asset);
+          const href = marketHref(a.asset, a.unit);
           if (window.location.pathname + window.location.search !== href) window.location.href = href;
           n.close();
         };
