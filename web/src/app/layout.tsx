@@ -24,8 +24,8 @@ export const viewport: Viewport = {
 };
 
 // The saved theme is applied before first paint, so a light-mode visitor
-// never sees a dark flash.
-const themeScript = `try{var p=JSON.parse(localStorage.getItem("adx.prefs")||"{}");document.documentElement.dataset.theme=p.theme||"dark"}catch(e){document.documentElement.dataset.theme="dark"}`;
+// never sees a dark flash; an open bookmarks panel makes its room then too.
+const themeScript = `try{var p=JSON.parse(localStorage.getItem("adx.prefs")||"{}");document.documentElement.dataset.theme=p.theme||"dark"}catch(e){document.documentElement.dataset.theme="dark"}try{if(JSON.parse(localStorage.getItem("adx.bookmarks")||"{}").open===true)document.documentElement.dataset.bm="open"}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

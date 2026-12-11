@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { fmtUnit, isUnit, unitOf } from "@/lib/chart/fmt";
+import { mark } from "@/lib/bookmarks";
 import { fmtPx, fmtVal, USD, useDenom } from "@/lib/denom";
 import { fmtAmount, fmtInt, loraAsset, tickerOf } from "@/lib/format";
 import { chgIn, pairHref, pairTicker, pxIn } from "@/lib/pairs";
@@ -17,6 +18,7 @@ import { useLive } from "@/lib/store";
 import { useTween } from "@/lib/tween";
 import { ALGO, USD_STABLES } from "@/lib/types";
 import { AssetIcon, Unverified } from "./AssetIcon";
+import { BookmarkButton } from "./Bookmarks";
 import { Boundary } from "./Boundary";
 import { CoinTrades } from "./CoinTrades";
 import { Delta } from "./Delta";
@@ -75,6 +77,8 @@ export function CoinView({ id }: { id: number }) {
   const pair = unit === "usd" ? null : `${pairTicker(m, id)}/${unitOf(unit).label}`;
   const qid = unitOf(unit).id;
   const qm = useLive((s) => (qid == null ? undefined : s.meta[qid]));
+  // What a bookmark keeps: the pair the link names (?q=), else the coin.
+  const bm = mark(String(id), own(q) ? q : null);
 
   // Watching this coin: the server counts it, the tape shows only its trades.
   useEffect(() => {
@@ -138,6 +142,7 @@ export function CoinView({ id }: { id: number }) {
         <div className="coin-acts">
           <Watchers asset={id} />
           <LikeButton asset={id} />
+          <BookmarkButton mark={bm} label={bm.q ? `${pairTicker(m, id)}/${unitOf(bm.q).label}` : ticker} />
           <button
             className="chip"
             onClick={() => {
@@ -156,7 +161,7 @@ export function CoinView({ id }: { id: number }) {
       <div className="coin-grid">
         <div className="left">
           <Boundary name="chart">
-            <PriceChart sym={String(id)} ticker={pair ? pairTicker(m, id) : ticker} live={{ [unit]: px }} unit={unit} onUnit={setUnit} />
+            <PriceChart sym={String(id)} ticker={pair ? pairTicker(m, id) : ticker} live={{ [unit]: px }} unit={unit} onUnit={setUnit} bookmark={bm} />
           </Boundary>
 
           <section className="card coin-stats">

@@ -8,9 +8,14 @@
 // then whatever else Hyperliquid lists. Any Algorand asset also opens by its id.
 // Pairs too: "eth/btc" or "algo btc" opens that coin priced in the other
 // (lib/pairs.ts), and the empty search lists the usual ones.
+// Each row's star keeps it in the bookmarks' list shown now (Ctrl+B the
+// highlighted one); opening one from a chart in full screen keeps the next
+// chart full (lib/chart/full.ts).
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { activeList, inList, mark, toggleMark, useBookmarks, type Mark } from "@/lib/bookmarks";
+import { carryFull } from "@/lib/chart/full";
 import { fmtUnit, UNITS, unitOf, type Unit } from "@/lib/chart/fmt";
 import { parseCoinId } from "@/lib/coin";
 import { chg, fmtPx, useDenom } from "@/lib/denom";
@@ -22,6 +27,7 @@ import { chgIn, pairHref, PAIRS, pairTicker, pxIn } from "@/lib/pairs";
 import { API_URL, live, useLive } from "@/lib/store";
 import { ALGO } from "@/lib/types";
 import { AssetIcon, TickerIcon, Unverified } from "../AssetIcon";
+import { StarIcon } from "../Bookmarks";
 import { Delta } from "../Delta";
 
 type Row =
@@ -29,6 +35,11 @@ type Row =
   | { kind: "hl"; key: MarketKey; m: HlMarket }
   | { kind: "algo"; key: MarketKey; id: number }
   | { kind: "pair"; key: string; id: number; q: Unit };
+
+type Pick = Exclude<Row, { kind: "head" }>;
+
+/** What a row's star keeps. */
+const markOf = (r: Pick): Mark => (r.kind === "pair" ? mark(String(r.id), r.q) : mark(r.key));
 
 const pairRow = (id: number, q: Unit): Row => ({ kind: "pair", key: `pair-${id}-${q}`, id, q });
 
@@ -60,6 +71,8 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
   const algo = useLive((s) => s.algo);
   const algoUsd = useLive((s) => s.algoUsd);
   const d = useDenom();
+  const bm = useBookmarks();
+  const blist = activeList(bm);
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -159,17 +172,86 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
     return out;
   }, [q, hl, meta, assets]);
 
-  const picks = rows.filter((r): r is Exclude<Row, { kind: "head" }> => r.kind !== "head");
+  const picks = rows.filter((r): r is Pick => r.kind !== "head");
   useEffect(() => setSel(0), [q]);
   useEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" });
   }, [sel]);
 
-  const open = (r: Exclude<Row, { kind: "head" }>) => {
+  const open = (r: Pick) => {
+    carryFull();
     close();
     router.push(r.kind === "pair" ? pairHref(r.id, r.q) : marketHref(r.key));
   };
   const st = { algo, assets, algoUsd };
+
+  /** A row: the market, opened by a click or Enter. */
+  const rowButton = (r: Pick, n: number) => {
+    const props = {
+      id: `sym-${r.key}`,
+      "data-i": n,
+      role: "option",
+      "aria-selected": n === sel,
+      className: "sym-row",
+      onPointerEnter: () => setSel(n),
+      onClick: () => open(r),
+    } as const;
+    if (r.kind === "pair") {
+      const qid = unitOf(r.q).id;
+      const px = pxIn(st, r.id, r.q);
+      return (
+        <button {...props}>
+          <AssetIcon meta={meta[r.id]} id={r.id} size={24} />
+          <span className="sym-name">
+            <b>
+              {pairTicker(meta[r.id], r.id)}/{unitOf(r.q).label}
+            </b>
+            <span className="faint">
+              {tickerOf(meta[r.id], r.id)}
+              {qid == null ? " in US dollars" : ` in ${qid === ALGO ? "ALGO" : tickerOf(meta[qid], qid)}`} · Algorand
+            </span>
+          </span>
+          <span className="sym-px num">
+            {px != null ? fmtUnit(r.q, px) : ""} {px != null && <Delta c={chgIn(st, r.id, r.q)} digits={2} />}
+          </span>
+        </button>
+      );
+    }
+    if (r.kind === "hl") {
+      const m = r.m;
+      const t = getTick(m.coin);
+      const c24 = t?.px != null && t.prev ? t.px / t.prev - 1 : null;
+      return (
+        <button {...props}>
+          <TickerIcon ticker={m.ticker} size={24} />
+          <span className="sym-name">
+            <b>{m.ticker}</b>
+            <span className="faint">
+              {m.name !== m.ticker ? m.name : ""}
+              {m.dex ? ` · ${m.dex}` : ""}
+            </span>
+          </span>
+          <span className="sym-px num">
+            {t?.px != null ? fmtUnit("usd", t.px) : ""} {t?.px != null && <Delta c={c24} digits={2} />}
+          </span>
+        </button>
+      );
+    }
+    const m = meta[r.id];
+    const a = r.id === ALGO ? algo : assets[r.id];
+    return (
+      <button {...props}>
+        <AssetIcon meta={m} id={r.id} size={24} />
+        <span className="sym-name">
+          <b>{tickerOf(m, r.id)}</b> <Unverified m={m} />
+          <span className="faint">{m?.name ?? `Asset ${r.id}`} · Algorand</span>
+        </span>
+        <span className="sym-px num">
+          {a?.p != null ? fmtPx(d, a.p) : ""} {a && <Delta c={chg(d, a.c1h)} digits={2} />}
+        </span>
+      </button>
+    );
+  };
 
   let i = -1;
   return (
@@ -194,6 +276,9 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
               } else if (e.key === "ArrowUp") {
                 e.preventDefault();
                 setSel((x) => Math.max(0, x - 1));
+              } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "b" && picks[sel]) {
+                e.preventDefault();
+                toggleMark(blist.id, markOf(picks[sel]));
               } else if (e.key === "Enter" && picks[sel]) {
                 e.preventDefault();
                 open(picks[sel]);
@@ -206,69 +291,23 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
           {rows.map((r) => {
             if (r.kind === "head") return <div key={`h-${r.label}`} className="sym-head faint">{r.label}</div>;
             const n = ++i;
-            const props = {
-              id: `sym-${r.key}`,
-              "data-i": n,
-              role: "option",
-              "aria-selected": n === sel,
-              className: "sym-row",
-              onPointerEnter: () => setSel(n),
-              onClick: () => open(r),
-            } as const;
-            if (r.kind === "pair") {
-              const qid = unitOf(r.q).id;
-              const px = pxIn(st, r.id, r.q);
-              return (
-                <button key={r.key} {...props}>
-                  <AssetIcon meta={meta[r.id]} id={r.id} size={24} />
-                  <span className="sym-name">
-                    <b>
-                      {pairTicker(meta[r.id], r.id)}/{unitOf(r.q).label}
-                    </b>
-                    <span className="faint">
-                      {tickerOf(meta[r.id], r.id)}
-                      {qid == null ? " in US dollars" : ` in ${qid === ALGO ? "ALGO" : tickerOf(meta[qid], qid)}`} · Algorand
-                    </span>
-                  </span>
-                  <span className="sym-px num">
-                    {px != null ? fmtUnit(r.q, px) : ""} {px != null && <Delta c={chgIn(st, r.id, r.q)} digits={2} />}
-                  </span>
-                </button>
-              );
-            }
-            if (r.kind === "hl") {
-              const m = r.m;
-              const t = getTick(m.coin);
-              const c24 = t?.px != null && t.prev ? t.px / t.prev - 1 : null;
-              return (
-                <button key={r.key} {...props}>
-                  <TickerIcon ticker={m.ticker} size={24} />
-                  <span className="sym-name">
-                    <b>{m.ticker}</b>
-                    <span className="faint">
-                      {m.name !== m.ticker ? m.name : ""}
-                      {m.dex ? ` · ${m.dex}` : ""}
-                    </span>
-                  </span>
-                  <span className="sym-px num">
-                    {t?.px != null ? fmtUnit("usd", t.px) : ""} {t?.px != null && <Delta c={c24} digits={2} />}
-                  </span>
-                </button>
-              );
-            }
-            const m = meta[r.id];
-            const a = r.id === ALGO ? algo : assets[r.id];
+            const mk = markOf(r);
+            const kept = inList(blist, mk);
             return (
-              <button key={r.key} {...props}>
-                <AssetIcon meta={m} id={r.id} size={24} />
-                <span className="sym-name">
-                  <b>{tickerOf(m, r.id)}</b> <Unverified m={m} />
-                  <span className="faint">{m?.name ?? `Asset ${r.id}`} · Algorand</span>
-                </span>
-                <span className="sym-px num">
-                  {a?.p != null ? fmtPx(d, a.p) : ""} {a && <Delta c={chg(d, a.c1h)} digits={2} />}
-                </span>
-              </button>
+              <div key={r.key} className={`sym-item${kept ? " kept" : ""}`} role="none">
+                {rowButton(r, n)}
+                <button
+                  className="sym-star"
+                  tabIndex={-1}
+                  aria-pressed={kept}
+                  onClick={() => toggleMark(blist.id, mk)}
+                  onPointerEnter={() => setSel(n)}
+                  title={`${kept ? "Take it out of" : "Keep it in"} your “${blist.name}” bookmarks (Ctrl+B)`}
+                  aria-label={kept ? `Take it out of “${blist.name}”` : `Bookmark it in “${blist.name}”`}
+                >
+                  <StarIcon filled={kept} />
+                </button>
+              </div>
             );
           })}
           {!picks.length && (

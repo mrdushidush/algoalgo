@@ -11,7 +11,9 @@
 // RSI, MACD in panes of their own), drawings (our lines, rays, Fibonacci,
 // rectangles, and TradeCanvas's other 69 tools in the toolbar's groups;
 // styled, locked, undone, kept per coin in this browser), price alerts, a
-// right-click menu, a symbol search, full screen and a PNG.
+// right-click menu, a symbol search, full screen and a PNG. Its bar
+// bookmarks the market and opens the bookmarks panel, which stays at hand in
+// full screen to switch markets without leaving it (lib/chart/full.ts).
 // Like TradingView, the view moves both ways: a drag pans the time and the
 // pane's values (auto-scale stays on until a drag goes up or down), the
 // newest candle can be pulled left of the right edge, and every pane's axis
@@ -33,11 +35,14 @@ import {
   type TcFrame,
 } from "@/lib/chart/tcdraw";
 import { baseFor, useCandles, useFloor, windowStart, type Unit } from "@/lib/chart/useCandles";
+import type { Mark } from "@/lib/bookmarks";
+import { dropCarry, fullCarried } from "@/lib/chart/full";
 import { asaOf, isHl, type MarketKey } from "@/lib/market";
 import { fmtPct, fmtUsd, smallNumber } from "@/lib/format";
 import { getPrefs, setPrefs, usePrefs } from "@/lib/prefs";
 import { unlockAudio } from "@/lib/sound";
 import { API_URL } from "@/lib/store";
+import { BookmarkButton, PanelToggle } from "./Bookmarks";
 import { AlertsPanel, plainPrice } from "./chart/AlertsPanel";
 import {
   BellIcon,
@@ -164,6 +169,7 @@ export function PriceChart({
   live,
   unit,
   onUnit,
+  bookmark,
 }: {
   sym: MarketKey;
   ticker: string;
@@ -171,6 +177,8 @@ export function PriceChart({
   live: Partial<Record<Unit, number | null>>;
   unit: Unit;
   onUnit: (u: Unit) => void;
+  /** What the bar's bookmark star keeps: the page's market (and pair). */
+  bookmark: Mark;
 }) {
   const prefs = usePrefs();
   const kind: ChartKind = CHART_KINDS.includes(prefs.chartKind) ? prefs.chartKind : "candles";
@@ -218,7 +226,10 @@ export function PriceChart({
     setMovingState(d);
   };
   const [hover, setHover] = useState<Hover>(null);
-  const [full, setFull] = useState(false);
+  // Full screen when the last chart was and the visitor switched markets from it.
+  const [full, setFull] = useState(fullCarried);
+  const fullNow = useRef(full);
+  fullNow.current = full;
   const [pop, setPop] = useState<Pop | null>(null);
   const [cmenu, setCmenu] = useState<CMenu | null>(null);
   const [editing, setEditing] = useState<IndKey | null>(null);
@@ -1315,16 +1326,26 @@ export function PriceChart({
 
   // --- full screen: the browser's own where it has one (not on iPhones),
   // else the card fills the window ---
+  // The document's, not the card's: the bookmarks panel shows over it, and
+  // a move to another market's page (whose chart opens full) doesn't end it.
   const exitFull = () => {
+    dropCarry();
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     setFull(false);
   };
   const toggleFull = () => {
     if (full) return exitFull();
-    const el = card.current;
+    const el = document.documentElement;
     setFull(true);
-    if (el?.requestFullscreen) el.requestFullscreen().catch(() => {});
+    if (el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(() => {});
   };
+  // Leaving the page from full screen (Back) ends it, unless for another chart.
+  useEffect(
+    () => () => {
+      if (fullNow.current && !fullCarried() && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    },
+    [],
+  );
   useEffect(() => {
     const on = () => {
       if (!document.fullscreenElement) setFull(false);
@@ -1335,12 +1356,14 @@ export function PriceChart({
   useEffect(() => {
     if (!full) return;
     document.body.style.overflow = "hidden";
+    document.documentElement.dataset.chartFull = "1";
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !document.fullscreenElement) setFull(false);
     };
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = "";
+      delete document.documentElement.dataset.chartFull;
       window.removeEventListener("keydown", onKey);
     };
   }, [full]);
@@ -1580,6 +1603,7 @@ export function PriceChart({
           <SearchIcon /> {ticker}
           {unit !== "usd" && <span className="faint">/{unitOf(unit).label}</span>}
         </button>
+        <BookmarkButton mark={bookmark} label={unit !== "usd" && !hl ? `${ticker}/${unitOf(unit).label}` : ticker} compact />
         <div className="seg" role="group" aria-label="Candle size">
           {INTERVALS.map((x) => (
             <button key={x.k} aria-pressed={ivKey === x.k} onClick={() => chooseInterval(x.k)} title={intervalTitle(x.k)}>
@@ -1605,6 +1629,7 @@ export function PriceChart({
             ⟲ Reset
           </button>
         )}
+        <PanelToggle />
         <button className="chip icon-chip" onClick={screenshot} title="Save the chart as a PNG" aria-label="Save the chart as a PNG">
           <CameraIcon />
         </button>
