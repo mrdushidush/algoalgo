@@ -43,8 +43,6 @@ __HOST__ {
 	# The page: static files from `ADX_EXPORT=1 next build`.
 	handle {
 		root * /srv/adx/site
-		# The share card is a PNG without a file extension.
-		header /opengraph-image Content-Type image/png
 		@hashed path /_next/static/*
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 		@logos path /logos/*

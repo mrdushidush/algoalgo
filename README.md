@@ -1,5 +1,9 @@
 # AlgoAlgo
 
+<p align="center">
+  <a href="https://algoalgo.algo.xyz"><img src="docs/media/live.gif" width="100%" alt="AlgoAlgo live: the Algorand heartbeat beats with each block, trades slide into the tape and the pond's coins pulse as they trade; then the Crypto section, live from Hyperliquid"></a>
+</p>
+
 Live at https://algoalgo.algo.xyz. An Algorand DEX explorer, Vestige-compatible API and swap aggregator, replacing Vestige (closing 2026-12-31).
 
 - The Vestige-compatible API, what it serves and where it differs: [docs/compat.md](docs/compat.md)

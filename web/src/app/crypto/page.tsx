@@ -5,9 +5,9 @@ import { SectionPage } from "@/components/Markets";
 import { Shell } from "@/components/Shell";
 
 const TITLE = "Crypto: live prices and charts · AlgoAlgo";
-// The site's own card (app/opengraph-image.tsx): a page that sets openGraph
-// itself no longer inherits it.
-const CARD = { url: "/opengraph-image", width: 1200, height: 630, type: "image/png", alt: "AlgoAlgo" };
+// The site's own card (app/opengraph-image.png, a frame of the live page): a
+// page that sets openGraph itself no longer inherits it.
+const CARD = { url: "/opengraph-image.png", width: 1200, height: 630, type: "image/png", alt: "AlgoAlgo live" };
 const DESCRIPTION = "Bitcoin, Ethereum and the largest coins, live: prices, 24h moves and full charts with indicators and drawing tools, from Hyperliquid's perpetual futures. Free, no sign-up.";
 
 export const metadata: Metadata = {
