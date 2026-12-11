@@ -14,6 +14,7 @@ import { sectionOf } from "@/lib/hl/sections";
 import { hlCoin, type MarketKey } from "@/lib/market";
 import { useTween } from "@/lib/tween";
 import { TickerIcon } from "./AssetIcon";
+import { BookmarkButton } from "./Bookmarks";
 import { Boundary } from "./Boundary";
 import { useFlash } from "./CoinView";
 import { Delta } from "./Delta";
@@ -88,6 +89,7 @@ export function MarketView({ sym }: { sym: MarketKey }) {
           <span className={`status ${STATUS_CLASS[status]}`} title={`Hyperliquid's live feed: ${status}`}>
             <i /> {status}
           </span>
+          <BookmarkButton mark={{ k: sym }} label={m.ticker} />
           <button
             className="chip"
             onClick={() => {
@@ -106,7 +108,7 @@ export function MarketView({ sym }: { sym: MarketKey }) {
       <div className="coin-grid">
         <div className="left">
           <Boundary name="chart">
-            <PriceChart sym={sym} ticker={m.ticker} live={{ usd: null, algo: null }} unit="usd" onUnit={() => {}} />
+            <PriceChart sym={sym} ticker={m.ticker} live={{ usd: null, algo: null }} unit="usd" onUnit={() => {}} bookmark={{ k: sym }} />
           </Boundary>
           <section className="card">
             <div className="card-title">
