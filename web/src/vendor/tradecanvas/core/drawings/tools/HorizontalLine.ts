@@ -1,0 +1,54 @@
+import type { DrawingState, Point, ViewportState } from '@tradecanvas/commons';
+import { DrawingBase } from '../DrawingBase';
+import { priceToY } from '../../viewport/ScaleMapping';
+import { formatDrawingPrice, fillLevelLabel } from './labels';
+import { readableText } from '../drawingLook';
+import { drawLineText, TextHitCache } from './lineText';
+import { SHOW_PRICE_OPTION } from './options';
+
+export class HorizontalLineTool extends DrawingBase {
+  descriptor = { type: 'horizontalLine' as const, name: 'Horizontal Line', requiredAnchors: 1, text: true, options: SHOW_PRICE_OPTION, axisSpan: 'price' as const };
+
+  priceAt(state: DrawingState): number[] | null {
+    return state.anchors.length < 1 ? null : [state.anchors[0].price];
+  }
+
+  render(ctx: CanvasRenderingContext2D, state: DrawingState, viewport: ViewportState, selected: boolean): void {
+    // Words not drawn this time (no text, the line off the plot or its points together) are not there to click.
+    this.texts.set(state.id, null);
+    if (state.anchors.length < 1) return;
+    const y = priceToY(state.anchors[0].price, viewport);
+    const { chartRect } = viewport;
+    this.applyLineStyle(ctx, state.style);
+    this.strokeHorizontal(ctx, chartRect.x, chartRect.x + chartRect.width, y);
+    this.resetLineStyle(ctx);
+
+    // The text first: the price label keeps clear of it.
+    this.texts.set(state.id, drawLineText(ctx, state.style, { x: chartRect.x, y }, { x: chartRect.x + chartRect.width, y }));
+    // Price label, at the line's start or, under the legend, its end.
+    if (this.option<boolean>(state, 'showPrice')) {
+      ctx.fillStyle = readableText(state.style.color);
+      fillLevelLabel(ctx, formatDrawingPrice(state.anchors[0].price, state.anchors[0].price, viewport), chartRect.x, y, chartRect.x + chartRect.width, chartRect.y);
+    }
+
+    if (selected) this.renderAnchorHandles(ctx, state, viewport);
+  }
+
+  /** Its text's box as last drawn: a click on the words picks it. */
+  private texts = new TextHitCache();
+
+  /** Where its words were drawn: the toolbar over a selection keeps clear of them. */
+  textBox(state: DrawingState): { x: number; y: number; width: number; height: number } | null {
+    return this.texts.bounds(state.id);
+  }
+
+  hitTest(point: Point, state: DrawingState, viewport: ViewportState, tolerance: number): boolean {
+    return this.texts.hit(state.id, point, tolerance) || this.hitShape(point, state, viewport, tolerance);
+  }
+
+  private hitShape(point: Point, state: DrawingState, viewport: ViewportState, tolerance: number): boolean {
+    if (state.anchors.length < 1) return false;
+    const y = priceToY(state.anchors[0].price, viewport);
+    return Math.abs(point.y - y) <= tolerance && point.x >= viewport.chartRect.x && point.x <= viewport.chartRect.x + viewport.chartRect.width;
+  }
+}

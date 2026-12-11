@@ -1,0 +1,69 @@
+# The DEX's public site. deploy/push-web.sh writes it to
+# /opt/adx/caddy/sites/dex.caddy with __HOST__ replaced, then reloads Caddy.
+__HOST__ {
+	encode zstd gzip
+
+	# Plain sets (no -, ?, > prefix) apply at once, so the 404 page and the
+	# /v1 responses get them too.
+	#
+	# The CSP ran Report-Only first (12-05): everything the live page loads
+	# is in it (deploy/README.md, "Security headers"). What it must allow:
+	# - script-src 'unsafe-inline': the theme script and Next's inline
+	#   bootstrap and RSC payload (no eval anywhere);
+	# - style-src 'unsafe-inline': React's style="" attributes;
+	# - img-src: our files, and the 2 logo hosts adx.market.assets allows
+	#   (a blocked logo falls back to the drawn avatar; the QR is inline SVG);
+	# - connect-src: the live feed, and Hyperliquid's public API (its info
+	#   endpoint and websocket), which the Crypto, Stonks and Metals pages
+	#   call from the visitor's browser.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		Content-Security-Policy "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://asa-list.tinyman.org https://algorand-wallet-mainnet.b-cdn.net; connect-src 'self' wss://__HOST__ https://api.hyperliquid.xyz wss://api.hyperliquid.xyz; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'; upgrade-insecure-requests"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()"
+		Cross-Origin-Opener-Policy "same-origin"
+	}
+	# Deferred, so a separate directive (in the block above it would defer
+	# the whole block).
+	header -Server
+
+	# The live feed (a websocket), the snapshot, candles, stats: the adx app.
+	handle /v1/* {
+		reverse_proxy adx-api:8400
+	}
+
+	# The Vestige-compatible API (adx.api.compat, docs/compat.md): the adx
+	# app too, which sets its CORS (any origin) and paces each IP.
+	handle /api/* {
+		reverse_proxy adx-api:8400
+	}
+
+	# The page: static files from `ADX_EXPORT=1 next build`.
+	handle {
+		root * /srv/adx/site
+		# The share card is a PNG without a file extension.
+		header /opengraph-image Content-Type image/png
+		@hashed path /_next/static/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@logos path /logos/*
+		header @logos Cache-Control "public, max-age=86400"
+		# Everything else (the pages) revalidates.
+		header ?Cache-Control "no-cache"
+		try_files {path} {path}.html
+		file_server {
+			hide .*
+		}
+	}
+
+	handle_errors 404 {
+		root * /srv/adx/site
+		# A missing /_next/static file must not be cached for a year.
+		header Cache-Control "no-store"
+		# The site's deferred -Server doesn't reach the error route.
+		header -Server
+		rewrite * /404.html
+		file_server
+	}
+}

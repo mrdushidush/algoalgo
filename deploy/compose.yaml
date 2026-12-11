@@ -1,0 +1,152 @@
+# The server stack, in /opt/adx: Postgres + TimescaleDB and the app (ingest +
+# API in one process). Its own compose project, hard-capped together at
+# 0.5 core and 1.5 GB so it can share a box with other services.
+#
+# cpu_shares 64 (cgroup cpu.weight ~12) puts it behind the box's other
+# services whenever the box runs short: the caps bound how much it takes, the
+# weight who yields first.
+#
+# Ports bind to 127.0.0.1 only (Docker-published ports bypass ufw); reach
+# them over an ssh tunnel. The app reads blocks from Nodely's public algod.
+#
+# /opt/adx/.env (600) holds POSTGRES_PASSWORD and the superuser's DSN (for the
+# db and admin work); /opt/adx/app.env (600) holds the app's ADX_* settings,
+# its DSN logging in as adx_app, a role without superuser (deploy/db/app_role.sql).
+# See deploy/README.md.
+name: adx
+
+services:
+  db:
+    image: timescale/timescaledb:2.32.2-pg18
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_USER: adx
+      POSTGRES_DB: adx
+      # The image's timescaledb-tune ignored TS_TUNE_*; sized by hand below.
+      NO_TS_TUNE: "true"
+    # Sized for a 1 GB, 0.3-core container on an SSD.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=192MB
+      - -c
+      - effective_cache_size=512MB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=30
+      - -c
+      - max_parallel_workers=1
+      - -c
+      - max_parallel_workers_per_gather=1
+      - -c
+      - timescaledb.max_background_workers=4
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - timescaledb.telemetry_level=off
+    volumes:
+      - pgdata:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:5433:5432"
+    cpus: 0.3
+    cpu_shares: 64
+    mem_limit: 1g
+    memswap_limit: 1g
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U adx -d adx"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Installs deploy/requirements.lock into the `deps` volume (hash-checked,
+  # wheels only), then exits; skipped while the lock is unchanged. The app
+  # waits for it and mounts the result read-only, so the running app can't
+  # change the code it starts with next time.
+  deps:
+    image: python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+    restart: "no"
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      HOME: /tmp
+    command: ["sh", "/src/deploy/deps.sh"]
+    volumes:
+      - ./src:/src:ro
+      - deps:/venv
+    cpus: 0.2
+    cpu_shares: 64
+    mem_limit: 512m
+    memswap_limit: 512m
+
+  app:
+    image: python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      deps:
+        condition: service_completed_successfully
+    # Not root, no capabilities, nothing writable but /tmp (in memory) and
+    # /data: what an attacker who got code running here could still do is
+    # what the app's own user and its database role allow.
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    env_file: app.env
+    environment:
+      ADX_API_HOST: 0.0.0.0
+      ADX_DATA_DIR: /data
+      # Nodely limits requests per IP, shared with anything else on this IP:
+      # catch up gently.
+      ADX_FETCH_CONCURRENCY: "2"
+      HOME: /tmp
+      PYTHONPATH: /src
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    working_dir: /src
+    command: ["sh", "/src/deploy/app.sh", "serve"]
+    volumes:
+      - ./src:/src:ro
+      - deps:/venv:ro
+      - appdata:/data
+    ports:
+      - "127.0.0.1:8400:8400"
+    # The public site's proxy (an edge Caddy) reaches the API as adx-api:8400
+    # on adx-edge, a network neither compose project owns (README, "Public site").
+    networks:
+      default: {}
+      edge:
+        aliases: [adx-api]
+    cpus: 0.2
+    cpu_shares: 64
+    mem_limit: 512m
+    memswap_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "3"
+
+networks:
+  edge:
+    name: adx-edge
+    external: true
+
+volumes:
+  pgdata:
+  # The dependencies (deploy/deps.sh). `venv`, the volume before 12-05, is
+  # kept for a rollback to an earlier compose.yaml; remove it once not needed.
+  deps:
+  venv:
+  appdata:

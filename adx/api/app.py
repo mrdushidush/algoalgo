@@ -1,0 +1,431 @@
+"""The API: the live feed for the page and candles, and under
+ADX_COMPAT_PREFIX (/api) a drop-in for Vestige's v4 API (adx.api.compat).
+
+    GET  /v1/health                  where ingest is, vs the tip
+    GET  /health                     that, plus sockets, uptime, the source's budget
+                                     (not proxied by the site: on the box only)
+    GET  /v1/live/snapshot           the page's whole state (last hour)
+    WS   /v1/live                    a snapshot, then one event per block, and names
+                                     for addresses as NFD lookups answer
+                                     (adx.market.names); the page says hello, what it
+                                     watches and likes (adx.social)
+    GET  /v1/assets/{id}/swaps       its latest swaps, with assets' and traders' names
+    GET  /v1/assets/{id}/candles     OHLC + volume, in USD or ALGO (needs the database)
+    GET  /v1/social/stats            people here now, visitors and humans a day,
+                                     most watched and liked, donations
+"""
+
+import asyncio
+import ipaddress
+import json
+import logging
+import time
+from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
+
+from algosdk import encoding
+from fastapi import (FastAPI, HTTPException, Path, Query, Request, WebSocket,
+                     WebSocketDisconnect)
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+from starlette.requests import HTTPConnection
+
+from adx.api.compat import compat_router
+from adx.api.gate import ClientGate, SnapshotCache, TokenBuckets, TTLCache, ip_key
+from adx.api.wsguard import GuardedWebSocket
+from adx.chain.algod import Algod, Usage
+from adx.config import Settings
+from adx.db.store import CANDLES, Busy, Store
+from adx.decode.swap import PROTOCOL_NAMES
+from adx.ingest import Ingest
+from adx.market.enrich import Enricher
+from adx.social import Abuse, PgSocialStore, Social, SqliteSocialStore
+
+log = logging.getLogger(__name__)
+
+INTERVALS = {"1m": 60, "5m": 300, "1h": 3600, "1d": 86400}
+MAX_CANDLES = 1000
+MAX_TS = 4_102_444_800   # 2100-01-01: candle times past it are a typo (or a probe)
+# The largest WebSocket message the server reads, after inflating (uvicorn's
+# default is 16 MiB, held until the last fragment arrives). The page's are
+# under 100 bytes; adx.social closes on anything over 512 characters.
+WS_MAX_BYTES = 4096
+# Seconds a send to a page may take before its socket is dropped.
+SEND_TIMEOUT = 20.0
+
+
+def interval_seconds(interval: str) -> int:
+    """"1m", "5m", "1h", "1d", or the same in seconds ("300")."""
+    secs = INTERVALS.get(interval)
+    if (secs is None and interval.isascii() and interval.isdigit()
+            and int(interval) in CANDLES):
+        secs = int(interval)
+    if secs is None:
+        raise HTTPException(400, f"interval must be one of {', '.join(INTERVALS)} "
+                                 f"(or {', '.join(map(str, CANDLES))} seconds)")
+    return secs
+
+
+def swap_row(assets, is_bot, asset: int, r: dict) -> dict:
+    """A stored swap as the coin page shows it: bought or sold, how much of
+    the coin, for how much of what, in units (not base units)."""
+    def units(aid: int, amount) -> float:
+        a = assets.get(aid)
+        return int(amount) / 10 ** (a.decimals if a else 0)
+
+    buy = r["asset_out"] == asset
+    other = r["asset_in"] if buy else r["asset_out"]
+    return {
+        "ts": int(r["ts"].timestamp()),
+        "r": r["round"],
+        "id": r["txn_offset"],
+        "group": r["grp"],
+        "venue": PROTOCOL_NAMES.get(r["protocol_id"], "?"),
+        "pool": r["pool"],
+        "trader": r["trader"],
+        "bot": is_bot(r["trader"]),
+        "via": r["via_app"],
+        "side": "buy" if buy else "sell",
+        "amount": units(asset, r["amount_out"] if buy else r["amount_in"]),
+        "other": [other, units(other, r["amount_in"] if buy else r["amount_out"])],
+        "usd": round(r["usd"], 2) if r["usd"] is not None else None,
+    }
+
+
+def _json(obj) -> Response:
+    return Response(json.dumps(obj, separators=(",", ":")), media_type="application/json")
+
+
+def donation_address(addr: str) -> str:
+    """ADX_DONATION_ADDRESS if it's a valid Algorand address (58 characters,
+    checksum included), else "" with an error logged: a typo must not show
+    a QR code that sends people's ALGO nowhere."""
+    if addr and not encoding.is_valid_address(addr):
+        log.error("ADX_DONATION_ADDRESS is not a valid Algorand address: donations are off")
+        return ""
+    return addr
+
+
+def _in(ip: str, nets) -> bool:
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return any(a in n for n in nets)
+
+
+def _log_death(task: asyncio.Task) -> None:
+    """A background task that ends on its own, logged when it happens (at
+    shutdown its exception used to be swallowed unseen). For ingest,
+    /v1/health then goes stale (Ingest.status)."""
+    if task.cancelled():
+        return
+    e = task.exception()
+    if e is not None:
+        log.error("background task %s died", task.get_name(), exc_info=e)
+    else:
+        log.error("background task %s ended", task.get_name())
+
+
+def create_app(settings: Settings) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        algod = Algod(settings.algod_url, settings.algod_token, usage=Usage(
+            settings.daily_requests, int(settings.daily_gb * 1e9)), max_rate=settings.max_rate)
+        store = await Store.open(settings.dsn) if settings.dsn else None
+        donate = donation_address(settings.donation_address)
+        ingest = Ingest(algod, settings.data_dir, settings.warm_start_seconds,
+                        settings.fetch_concurrency, store, settings.max_catchup_rounds,
+                        donate, nfd_names=settings.nfd_names)
+        social_store = (PgSocialStore(store._pool, store.read) if store is not None
+                        else SqliteSocialStore(settings.data_dir / "social.sqlite3"))
+        social = Social(social_store, donate,
+                        known_asset=lambda a: ingest.assets.get(a) is not None,
+                        publish=ingest.hub.publish)
+        await social.load()
+        ingest.social = social
+        app.state.ingest = ingest
+        app.state.social = social
+        tasks = [asyncio.create_task(ingest.run(), name="ingest"),
+                 asyncio.create_task(ingest.names.run(ingest.hub.publish), name="names")]
+        # The compatible API's background reads: their own clients, so their
+        # own daily caps (the follower's budget is untouched).
+        enrich_clients = []
+        app.state.enricher = None
+        if store is not None and settings.enrich and settings.compat_prefix:
+            cap = settings.enrich_daily_requests
+            enrich_clients = [Algod(settings.algod_url, settings.algod_token, usage=Usage(cap)),
+                              Algod(settings.indexer_url, usage=Usage(cap))]
+            app.state.enricher = Enricher(store, *enrich_clients, follower=ingest)
+            tasks.append(asyncio.create_task(app.state.enricher.run(), name="enrich"))
+        for task in tasks:
+            task.add_done_callback(_log_death)
+        try:
+            yield
+        finally:
+            for task in tasks:
+                task.cancel()
+            for task in tasks:
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
+            ingest.assets.save()
+            await ingest.names.close()
+            await social_store.close()
+            await algod.close()
+            for client in enrich_clients:
+                await client.close()
+            if store is not None:
+                await store.close()
+
+    app = FastAPI(title="AlgoAlgo", lifespan=lifespan,
+                  docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(
+        CORSMiddleware, allow_origins=list(settings.cors_origins),
+        allow_methods=["GET"], allow_headers=["*"],
+    )
+
+    gate = ClientGate(settings.max_clients, settings.max_clients_per_ip,
+                      settings.connects_per_minute, settings.connect_burst)
+    snap = SnapshotCache(lambda: app.state.ingest.snapshot(), lambda: app.state.ingest.round)
+    http_pace = TokenBuckets(settings.http_per_minute, settings.http_burst)
+    candle_cache = TTLCache(5.0, max_bytes=16 << 20)   # candles move once a block (~3 s)
+    stats_cache = TTLCache(60.0, 16)
+    swaps_cache = TTLCache(3.0, max_bytes=8 << 20)     # a coin page asks again every ~15 s
+    proxies = [ipaddress.ip_network(n, strict=False) for n in settings.trusted_proxies]
+
+    def client_ip(conn: HTTPConnection) -> str:
+        """The caps' key for a request or socket (`ip_key`): behind the
+        site's proxy, the last X-Forwarded-For hop, which the proxy wrote.
+        With ADX_TRUSTED_PROXIES set, only those peers are believed."""
+        peer = conn.client.host if conn.client else "?"
+        if settings.trust_proxy and (not proxies or _in(peer, proxies)):
+            fwd = conn.headers.get("x-forwarded-for", "")
+            if fwd:
+                peer = fwd.split(",")[-1].strip()
+        return ip_key(peer)
+
+    compat = settings.compat_prefix + "/" if settings.compat_prefix else None
+    compat_pace = TokenBuckets(settings.http_per_minute, settings.http_burst)
+
+    @app.middleware("http")
+    async def pace(request: Request, call_next):
+        """Each IP's requests to /v1, and apart from those to the compatible
+        API, paced: a burst, then a steady rate."""
+        path = request.url.path
+        bucket = (http_pace if path.startswith("/v1/")
+                  else compat_pace if compat and path.startswith(compat) else None)
+        if bucket is not None and not bucket.take(client_ip(request)):
+            return Response('{"detail":"too many requests"}', status_code=429,
+                            media_type="application/json", headers={"Retry-After": "5"})
+        return await call_next(request)
+
+    @app.middleware("http")
+    async def compat_cors(request: Request, call_next):
+        """The compatible API answers any page, as Vestige's did (no
+        credentials: nothing there is per user). Outermost, so a 429 or a
+        preflight gets the headers too."""
+        if not compat or not request.url.path.startswith(compat):
+            return await call_next(request)
+        if request.method == "OPTIONS":
+            return Response(status_code=204, headers={
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Methods": "GET, POST",
+                "Access-Control-Allow-Headers": request.headers.get(
+                    "access-control-request-headers", "*")[:200],
+                "Access-Control-Max-Age": "86400"})
+        response = await call_next(request)
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        if "access-control-allow-credentials" in response.headers:
+            del response.headers["access-control-allow-credentials"]
+        return response
+
+    if compat:
+        app.include_router(compat_router(), prefix=settings.compat_prefix)
+
+    @app.get("/v1/health")
+    async def public_health():
+        ing: Ingest = app.state.ingest
+        return ing.status()
+
+    @app.get("/health")
+    async def health():
+        """The whole picture, outside /v1 so the site's proxy doesn't serve
+        it: on the box, or through a tunnel."""
+        ing: Ingest = app.state.ingest
+        return {
+            **ing.status(),
+            "blocks": ing.blocks_done,
+            "clients": len(ing.hub),
+            "sockets_refused": gate.refused,
+            "sockets_throttled": gate.throttled,
+            "sockets_cut": GuardedWebSocket.cut,   # sent too much (adx.api.wsguard)
+            "snapshot_builds": snap.builds,
+            "online": app.state.social.online(),
+            "uptime": int(time.time() - ing.started),
+            "algo_usd": ing.prices.algo_usd,
+            "db": ing.store is not None,
+            "history": ing.source,          # "database" (rebuilt) or "chain" (replayed)
+            "resumed_from": ing.resumed_from,
+            "source_today": ing.algod.usage.public(),
+            "names": ing.names.stats(),
+            "enrich": (app.state.enricher.stats()
+                       if getattr(app.state, "enricher", None) else None),
+        }
+
+    @app.get("/v1/live/snapshot")
+    async def snapshot():
+        return Response(snap.text(), media_type="application/json")
+
+    @app.get("/v1/assets/{asset_id}/candles")
+    async def candles(asset_id: int = Path(ge=0, lt=2**63), interval: str = "5m",
+                      start: int | None = Query(None, ge=0, le=MAX_TS),
+                      end: int | None = Query(None, ge=0, le=MAX_TS), denom: str = "usd"):
+        """Candles from `start` up to `end` (epoch seconds; default: the last
+        300 intervals), at most 1000. Each opens at the previous close."""
+        ing: Ingest = app.state.ingest
+        if ing.store is None:
+            raise HTTPException(503, "candles need the database")
+        if denom not in ("usd", "algo"):
+            raise HTTPException(400, "denom must be usd or algo")
+        secs = interval_seconds(interval)
+        key = (asset_id, secs, start, end, denom)
+        hit = candle_cache.get(key)
+        if hit is not None:
+            return hit
+        end = int(time.time()) if end is None else end
+        start = end - 300 * secs if start is None else start
+        if start >= end:
+            raise HTTPException(400, "start must be before end")
+        if (end - start) // secs > MAX_CANDLES:
+            raise HTTPException(400, f"at most {MAX_CANDLES} candles at a time")
+        try:
+            rows = await ing.store.candles(asset_id, secs, start, end, in_algo=denom == "algo")
+        except Busy:
+            raise HTTPException(503, "busy: try again shortly", {"Retry-After": "5"}) from None
+        out = _json({"asset": asset_id, "interval": secs, "denom": denom, "candles": rows})
+        candle_cache.put(key, out)
+        return out
+
+    @app.get("/v1/assets/{asset_id}/swaps")
+    async def asset_swaps(asset_id: int = Path(ge=0, lt=2**63),
+                          limit: int = Query(50, ge=1, le=100)):
+        """The asset's latest swaps, newest first (each pool swap of a route
+        is a row), with the other assets' names and the traders' names."""
+        ing: Ingest = app.state.ingest
+        if ing.store is None:
+            raise HTTPException(503, "swaps need the database")
+        key = (asset_id, limit)
+        hit = swaps_cache.get(key)
+        if hit is not None:
+            return hit
+        try:
+            rows = await ing.store.asset_swaps(asset_id, limit)
+        except Busy:
+            raise HTTPException(503, "busy: try again shortly", {"Retry-After": "5"}) from None
+        out_rows = [swap_row(ing.assets, ing.market.is_bot, asset_id, r) for r in rows]
+        ids = {asset_id} | {r["other"][0] for r in out_rows}
+        meta = {i: a.public() for i in ids if (a := ing.assets.get(i)) is not None}
+        names = ing.names.of({r["trader"] for r in out_rows})
+        out = _json({"asset": asset_id, "swaps": out_rows, "meta": meta, "names": names})
+        swaps_cache.put(key, out)
+        return out
+
+    @app.get("/v1/social/stats")
+    async def social_stats(days: int = 30):
+        days = max(1, min(days, 366))
+        out = stats_cache.get(days)
+        if out is None:
+            try:
+                out = _json(await app.state.social.stats(days))
+            except Busy:
+                raise HTTPException(503, "busy: try again shortly",
+                                    {"Retry-After": "5"}) from None
+            stats_cache.put(days, out)
+        return out
+
+    def origin_ok(ws: WebSocket) -> bool:
+        """No Origin (not a browser: the IP caps still apply), a dev origin,
+        or the site itself (the Origin's host is the Host the socket was
+        opened to; a browser sets both, a page can't)."""
+        origin = ws.headers.get("origin")
+        if origin is None or origin in settings.cors_origins:
+            return True
+        host = ws.headers.get("host", "")
+        return bool(host) and urlsplit(origin).netloc == host
+
+    @app.websocket("/v1/live")
+    async def live(ws: WebSocket):
+        """Out: a snapshot, then every block (and social changes). In: the
+        page's hello, watch and like messages, answered on the same queue
+        so only one task ever writes to the socket."""
+        if not origin_ok(ws):
+            # Another website's page: it could enlist its visitors' browsers
+            # (each a real IP) to fill the feed or pump likes.
+            await ws.close(code=1008)
+            return
+        ip = client_ip(ws)
+        if not gate.admit(ip):
+            # Full (this IP's tabs, or the whole feed): refused before the
+            # handshake. The page retries with backoff.
+            await ws.close(code=1013)
+            return
+        try:
+            await serve_live(ws, ip)
+        finally:
+            gate.release(ip)
+
+    async def serve_live(ws: WebSocket, ip: str):
+        ing: Ingest = app.state.ingest
+        social: Social = app.state.social
+        await ws.accept()
+        q = ing.hub.subscribe()
+        conn = social.connect(ip)
+
+        close_code = 1000
+
+        async def send():
+            # A page that stops reading would hold its slot (and the
+            # message) forever: each send has a deadline.
+            await asyncio.wait_for(ws.send_text(snap.text()), SEND_TIMEOUT)
+            while True:
+                msg = await q.get()
+                if msg is None:
+                    return  # fell too far behind; the page reconnects
+                await asyncio.wait_for(ws.send_text(msg), SEND_TIMEOUT)
+
+        async def receive():
+            nonlocal close_code
+            while True:
+                try:
+                    reply = await social.handle(conn, await ws.receive_text())
+                except Abuse as e:
+                    log.info("closing a socket from %s: %s", ip, e)
+                    close_code = 1008  # policy violation
+                    return
+                if reply is not None:
+                    try:
+                        q.put_nowait(json.dumps(reply, separators=(",", ":")))
+                    except asyncio.QueueFull:
+                        return
+
+        tasks = [asyncio.create_task(send()), asyncio.create_task(receive())]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for t in tasks:
+                t.cancel()
+            for t in tasks:
+                try:
+                    await t
+                except (asyncio.CancelledError, WebSocketDisconnect, Exception):
+                    pass
+            social.disconnect(conn)
+            ing.hub.unsubscribe(q)
+            try:
+                await asyncio.wait_for(ws.close(code=close_code), 1)
+            except Exception:
+                pass
+
+    return app

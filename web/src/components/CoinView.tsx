@@ -1,0 +1,192 @@
+"use client";
+
+// One coin's page: its price (live), its chart, the last hour in numbers,
+// and its trades as they land. Opening it tells the server the visitor is
+// watching this coin (the same as following it on the home page), and the
+// tape beside it shows only its trades.
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { chg, fmtPx, fmtVal, USD, useDenom } from "@/lib/denom";
+import { fmtAmount, fmtInt, loraAsset, tickerOf } from "@/lib/format";
+import { setPrefs } from "@/lib/prefs";
+import { useLive } from "@/lib/store";
+import { useTween } from "@/lib/tween";
+import { ALGO, USD_STABLES } from "@/lib/types";
+import { AssetIcon, Unverified } from "./AssetIcon";
+import { Boundary } from "./Boundary";
+import { CoinTrades } from "./CoinTrades";
+import { Delta } from "./Delta";
+import { PriceChart, type Unit } from "./PriceChart";
+import { LikeButton, Watchers } from "./Social";
+import { Tape } from "./Tape";
+
+const SITE_TITLE = "AlgoAlgo: Algorand DEX, live";
+
+export function useFlash(value: number | null | undefined) {
+  const prev = useRef<number | null>(null);
+  const [flash, setFlash] = useState("");
+  useEffect(() => {
+    const v = value ?? null;
+    if (v != null && prev.current != null && v !== prev.current) {
+      setFlash(v > prev.current ? "flash-up" : "flash-down");
+      const t = setTimeout(() => setFlash(""), 60);
+      prev.current = v;
+      return () => clearTimeout(t);
+    }
+    prev.current = v;
+  }, [value]);
+  return flash;
+}
+
+function ago(ts: number, now: number): string {
+  const s = Math.max(0, Math.round(now - ts));
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  return `${Math.floor(s / 3600)} h ago`;
+}
+
+export function CoinView({ id }: { id: number }) {
+  const a = useLive((s) => s.assets[id]);
+  const m = useLive((s) => s.meta[id]);
+  const status = useLive((s) => s.status);
+  const algoUsd = useLive((s) => s.algoUsd);
+  const d = useDenom();
+  // The currency itself (FOLKS in FOLKS) shows in USD.
+  const dd = id === d.id ? USD : d;
+  const shown = useTween(a?.p ?? null, 600);
+  const flash = useFlash(a?.p);
+  // The chart follows the chosen currency (ALGO or USD) until the visitor picks one.
+  const [picked, setUnit] = useState<Unit | null>(null);
+  const unit: Unit = picked ?? (d.key === "ALGO" ? "algo" : "usd");
+  const [copied, setCopied] = useState(false);
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  const ticker = tickerOf(m, id);
+
+  // Watching this coin: the server counts it, the tape shows only its trades.
+  useEffect(() => {
+    setPrefs({ focus: id });
+    window.scrollTo(0, 0);
+    return () => setPrefs({ focus: null });
+  }, [id]);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  // The tab says what it is and where it trades.
+  useEffect(() => {
+    document.title = a?.p != null ? `${ticker} ${fmtPx(dd, a.p)} · AlgoAlgo` : `${ticker} · AlgoAlgo`;
+  }, [ticker, a?.p, dd]);
+  useEffect(() => () => void (document.title = SITE_TITLE), []);
+
+  const known = !!(a || m);
+  const tot = a ? a.b + a.s || 1 : 1;
+  const stable = USD_STABLES.has(id) || id === ALGO;
+  const priceAlgo = a?.pa ?? (a?.p != null && algoUsd ? a.p / algoUsd : null);
+
+  return (
+    <div className="coin">
+      <nav className="crumbs">
+        <Link href="/">← The whole market</Link>
+      </nav>
+
+      <section className="card coin-head">
+        <AssetIcon meta={m} id={id} size={56} />
+        <div className="coin-name">
+          <h1>
+            {ticker} <Unverified m={m} />
+          </h1>
+          <div className="muted">
+            {m?.name ?? (status === "live" ? `Asset ${id}` : "…")} ·{" "}
+            <a href={loraAsset(id)} target="_blank" rel="noreferrer" className="link" title="Open it on Lora, the block explorer">
+              ASA {id} ↗
+            </a>
+          </div>
+        </div>
+        <div className="coin-price">
+          <span className={`algo-price num ${flash}`}>{shown != null ? fmtPx(dd, shown) : "—"}</span>
+          <span className="coin-chg">
+            <Delta c={chg(dd, a?.c5m, "5m")} digits={2} /> <span className="faint">5m</span>
+            <Delta c={chg(dd, a?.c1h)} digits={2} /> <span className="faint">1h</span>
+          </span>
+        </div>
+        <span className="spacer" />
+        <div className="coin-acts">
+          <Watchers asset={id} />
+          <LikeButton asset={id} />
+          <button
+            className="chip"
+            onClick={() => {
+              navigator.clipboard?.writeText(window.location.href).then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              });
+            }}
+            title="Copy this page's link"
+          >
+            {copied ? "Copied ✓" : "🔗 Copy link"}
+          </button>
+        </div>
+      </section>
+
+      <div className="coin-grid">
+        <div className="left">
+          <Boundary name="chart">
+            <PriceChart sym={String(id)} ticker={ticker} live={{ usd: a?.p ?? null, algo: priceAlgo }} unit={unit} onUnit={setUnit} />
+          </Boundary>
+
+          <section className="card coin-stats">
+            <div className="card-title">
+              <span>The last hour</span>
+              <span className="muted">{a ? `last trade ${ago(a.last, now)}` : known ? "no trades in the last hour" : ""}</span>
+            </div>
+            <div className="stat-grid">
+              <Stat k="Volume" v={fmtVal(d, a?.v)} />
+              <Stat k="Swaps" v={fmtInt(a?.n ?? 0)} />
+              <Stat
+                k="Bought / sold"
+                v={
+                  <span className="bs-wide">
+                    <span className="bs" aria-hidden>
+                      {a && a.b > 0 && <i className="b" style={{ width: `${(a.b / tot) * 100}%` }} />}
+                      {a && a.s > 0 && <i className="s" style={{ width: `${(a.s / tot) * 100}%` }} />}
+                    </span>
+                    <span className="num">
+                      <span className="up-glyph">▲</span> {fmtVal(d, a?.b ?? 0)} · <span className="down-glyph">▼</span> {fmtVal(d, a?.s ?? 0)}
+                    </span>
+                  </span>
+                }
+              />
+              <Stat k={d.key === "ALGO" ? "Price in USD" : "Price in ALGO"} v={d.key === "ALGO" ? fmtPx(USD, a?.p) : priceAlgo != null && !stable ? `Ⱥ${fmtAmount(priceAlgo)}` : "—"} />
+              <Stat k="Priced on a pool with" v={a?.d != null ? `${fmtAmount(a.d)} ALGO` : "—"} />
+              <Stat k="Decimals" v={m ? String(m.decimals) : "—"} />
+            </div>
+            {!known && status === "live" && (
+              <p className="muted coin-note">
+                Nobody traded asset {id} on Tinyman or Pact in the last hour. Its chart above still shows what we stored.
+              </p>
+            )}
+          </section>
+
+          <Boundary name="trades">
+            <CoinTrades id={id} />
+          </Boundary>
+        </div>
+        <Boundary name="tape">
+          <Tape />
+        </Boundary>
+      </div>
+    </div>
+  );
+}
+
+function Stat({ k, v }: { k: string; v: React.ReactNode }) {
+  return (
+    <div className="stat">
+      <span className="label">{k}</span>
+      <span className="value num">{v}</span>
+    </div>
+  );
+}

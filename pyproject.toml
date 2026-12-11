@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "adx"
+version = "0.1.0"
+description = "AlgoAlgo, an Algorand DEX explorer: block ingest, swap decoders, live API"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27",
+    "msgpack>=1.0",
+    "py-algorand-sdk>=2.6",
+    "fastapi>=0.115",
+    # adx.api.wsguard subclasses its WebSocket protocol: move up with care.
+    # The server installs deploy/requirements.lock: regenerate it after a change here (deploy/deps.sh).
+    "uvicorn[standard]>=0.55,<0.56",
+    "asyncpg>=0.30",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[project.scripts]
+adx = "adx.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["adx*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

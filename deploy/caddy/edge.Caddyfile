@@ -1,0 +1,5 @@
+# What the edge Caddy runs (point its `caddy run --config` here): the box's
+# own Caddyfile for any other sites, unchanged, then the DEX's site.
+# Lives at /opt/adx/caddy/edge.Caddyfile, mounted at /etc/caddy/adx.
+import /etc/caddy/Caddyfile
+import /etc/caddy/adx/sites/*.caddy

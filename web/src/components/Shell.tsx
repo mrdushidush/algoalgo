@@ -1,0 +1,70 @@
+"use client";
+
+// What every page shares: the live feed, the theme, the ticker band (the
+// page's section's markets, CoinTicker.tsx), the header with the section
+// tabs, the connection banners and the alerts. The
+// store is one socket for the whole site, so moving between pages
+// (client-side links) keeps it.
+// `section` is the page's: "algo" for the Algorand pages (the home page and
+// /coin), a Hyperliquid section's key for its page, "market" for /market
+// (whose section its query string names). The feed's banners, its trade
+// toasts and the tape's controls are for the Algorand pages only.
+
+import { useEffect } from "react";
+import { usePrefs } from "@/lib/prefs";
+import { API_URL, live, useLive } from "@/lib/store";
+import { AlertWatcher } from "./AlertWatcher";
+import { Boundary } from "./Boundary";
+import { CoinTicker } from "./CoinTicker";
+import { Header } from "./Header";
+import type { PageSection } from "./SectionTabs";
+import { Toasts } from "./Toasts";
+
+export function Shell({ children, section = "algo" }: { children: React.ReactNode; section?: PageSection }) {
+  const chain = section === "algo";
+  const prefs = usePrefs();
+  const status = useLive((s) => s.status);
+  const round = useLive((s) => s.round);
+
+  useEffect(() => {
+    live.start(API_URL);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = prefs.theme;
+  }, [prefs.theme]);
+
+  return (
+    <div className="app">
+      {/* A soft glow that breathes with every block, behind everything. */}
+      {status === "live" && <div className="aura" key={round} aria-hidden />}
+      <Boundary name="ticker band" quiet>
+        <CoinTicker section={section} />
+      </Boundary>
+      <Boundary name="header">
+        <Header section={section} />
+      </Boundary>
+      {chain && status === "warming" && (
+        <div className="banner">
+          <span className="status warming">
+            <i />
+          </span>
+          Catching up on the last 30 minutes of blocks. The page goes live in a moment.
+        </div>
+      )}
+      {chain && (status === "offline" || status === "connecting") && (
+        <div className="banner">
+          <span className="status offline">
+            <i />
+          </span>
+          {status === "connecting" ? "Connecting to the live feed…" : "The live feed dropped. Reconnecting…"}
+        </div>
+      )}
+      {children}
+      <Boundary name="alerts" quiet>
+        <Toasts chain={chain} />
+        <AlertWatcher />
+      </Boundary>
+    </div>
+  );
+}

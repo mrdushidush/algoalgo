@@ -1,0 +1,4 @@
+{
+  "_doc": "Curated address labels (adx/market/names.py). One object per address: address (58 characters), name (at most 40), category (exchange, foundation, company, fund, protocol or other) and source: an https link anyone can check that ties this address to this name (the owner's own publication, a transaction they announced, a proof-of-reserves list). An entry without a source is skipped. Never add a label from a guess or a pattern.",
+  "labels": []
+}
