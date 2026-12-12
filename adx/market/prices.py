@@ -14,6 +14,13 @@ The prices of a block are settled in one pass, deepest first, from ALGO
 and the stablecoins outwards (a widest-path search): what an asset costs
 doesn't depend on which asset was asked for first. The pass runs as far as
 the first asked asset needs and resumes from there for the next.
+
+A pool nobody has swapped in for `fresh_seconds` is idle: no one keeps its
+price in line, so it ranks at its value × `stale_factor` and only prices
+an asset no traded path reaches as widely. Depth is still its own, and an
+asset reached only through idle pools is still priced. (12-09: an AETF/HAY
+pool idle since the day before put AETF at 35.1 ALGO against 33.8 in
+AETF's traded pools, and through AETF every fAsset 4-6% high.)
 """
 
 import heapq
@@ -31,6 +38,13 @@ MIN_ALGO_USD_POOL = 10_000 * 10**6
 # arbitrage keeps real ones within a fraction of that, so a pool out there
 # is stale, broken or lying about its depth.
 MAX_USD_POOL_SPREAD = 0.02
+# A pool idle this long ranks at its value × STALE_FACTOR (see above), so
+# a traded path at least a tenth as deep prices instead of it. A replay of
+# 12-03..12-12 against fair fALGO/fUSDC: no tick >5% off (was 4.1%; 0.2%
+# with a day), and no tick of goBTC, goETH, FOLKS, gALGO or xALGO moved.
+# Six hours moved gALGO off its deep pool onto a 17× thinner one.
+FRESH_SECONDS = 43_200
+STALE_FACTOR = 0.1
 
 
 def algo_usd(quotes: list[tuple[float, float]]) -> float:
@@ -56,7 +70,8 @@ class Price:
 
 class Prices:
     def __init__(self, pools: PoolBook, decimals: Callable[[int], int],
-                 known: Callable[[int], bool] | None = None):
+                 known: Callable[[int], bool] | None = None,
+                 fresh_seconds: int = FRESH_SECONDS, stale_factor: float = STALE_FACTOR):
         self._pools = pools
         self._dec = decimals  # asset id -> decimals
         # Whether an asset's decimals are known (AssetBook.decimals_known).
@@ -64,18 +79,26 @@ class Prices:
         # read is retried, so no tick or value is ever stored 10^d off.
         # None: all are.
         self._known = known
+        self._fresh_seconds = fresh_seconds
+        self._stale_factor = stale_factor
+        # The block time prices are for (refresh). None: no pool is idle.
+        self._now: int | None = None
         self.algo_usd: float | None = None
         self._settled: dict[int, Price] = {}
-        # The search's frontier: an asset's best (depth, ALGO price, pool
-        # value) so far, and a max-heap of (-depth, asset). Built on the
-        # first ask.
-        self._best: dict[int, tuple[float, float, float]] = {}
-        self._heap: list[tuple[float, int]] = []
+        # The search's frontier: an asset's best (rank, depth, ALGO price,
+        # pool value) so far, and a max-heap of (-rank, -depth, asset).
+        # Rank is depth with idle pools discounted. Built on the first ask.
+        self._best: dict[int, tuple[float, float, float, float]] = {}
+        self._heap: list[tuple[float, float, int]] = []
         self._started = False
         self._units: dict[int, int] = {}
 
-    def refresh(self) -> None:
-        """Recompute ALGO/USD; drop cached asset prices. Call once a block."""
+    def refresh(self, now: int | None = None) -> None:
+        """Recompute ALGO/USD; drop cached asset prices. Call once a block,
+        with its time (`now`; None keeps the last one): pools last swapped
+        more than `fresh_seconds` before it are idle."""
+        if now is not None:
+            self._now = now
         quotes = []  # (price, ALGO in the pool)
         for p in self._pools.of(ALGO):
             other = p.other(ALGO)
@@ -115,23 +138,26 @@ class Prices:
     def _start(self) -> None:
         self._started = True
         for a, px in ((ALGO, 1.0), *((s, 1.0 / self.algo_usd) for s in sorted(USD_STABLES))):
-            self._best[a] = (math.inf, px, math.inf)
-            heapq.heappush(self._heap, (-math.inf, a))
+            self._best[a] = (math.inf, math.inf, px, math.inf)
+            heapq.heappush(self._heap, (-math.inf, -math.inf, a))
 
     def _settle(self, target: int) -> None:
-        """Settle assets, deepest first, until `target` is (or nothing is
-        left: it has no price). The deepest unsettled asset can't get any
-        deeper, since a pool is never deeper than the asset it's reached
-        from, so its best pool so far is its pricing pool."""
+        """Settle assets, best ranked first, until `target` is (or nothing
+        is left: it has no price). The best ranked unsettled asset can't
+        rank any better, since a pool never ranks above the asset it's
+        reached from, so its best pool so far is its pricing pool."""
         au = self.algo_usd
         heap, best, settled = self._heap, self._best, self._settled
         pools, by_asset, unit = self._pools.pools, self._pools.by_asset, self._unit_of
         known = self._known
+        # Pools last swapped before `since` are idle.
+        since = None if self._now is None else self._now - self._fresh_seconds
+        stale = self._stale_factor
         while heap and target not in settled:
-            _, a = heapq.heappop(heap)
+            *_, a = heapq.heappop(heap)
             if a in settled:
-                continue        # an older, shallower entry
-            depth, px, _ = best.pop(a)
+                continue        # an older, lower ranked entry
+            rank, depth, px, _ = best.pop(a)
             settled[a] = Price(px, px * au, depth)
             per_unit = px / unit(a)                 # ALGO per base unit of a
             for addr in by_asset.get(a, ()):
@@ -146,14 +172,16 @@ class Prices:
                     continue
                 value = r_a * per_unit              # ALGO on a's side of the pool
                 d = value if value < depth else depth
-                # Pools capped at the same depth: the one holding more wins,
-                # so the order pools are visited in never decides a price.
+                v = value if since is None or p.swap_ts >= since else value * stale
+                r = v if v < rank else rank
+                # Equal rank and depth: the pool holding more wins, so the
+                # order pools are visited in never decides a price.
                 old = best.get(x)
                 if old is None and known is not None and not known(x):
                     continue
-                if old is None or d > old[0] or (d == old[0] and value > old[2]):
-                    best[x] = (d, value * unit(x) / r_x, value)
-                    heapq.heappush(heap, (-d, x))
+                if old is None or (r, d, value) > (old[0], old[1], old[3]):
+                    best[x] = (r, d, value * unit(x) / r_x, value)
+                    heapq.heappush(heap, (-r, -d, x))
 
     def _unit_of(self, asset: int) -> int:
         """Base units in one whole unit, cached for the block."""

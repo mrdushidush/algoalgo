@@ -188,11 +188,15 @@ async def test_pool_reserves_only_move_forward_and_uint64_amounts_fit(store):
     await store.write([block(swap(10, 500, 50))],
                       [Pool("P", PROTOCOL_TINYMAN_V2, 1, USDC, ALGO, 50, 500, 10)])
     (p,) = await store.load_pools()
-    assert (p.reserve_a, p.reserve_b, p.round) == (big, 1000, 20)
+    assert (p.reserve_a, p.reserve_b, p.round, p.swap_ts) == (big, 1000, 20, 1796326020)
     first = await store._pool.fetchval("SELECT first_round FROM pools WHERE address = 'P'")
     assert first == 10
-    assert await store.pools_before(["P"], 20) == {"P": (10, {ALGO: 500, USDC: 50})}
+    assert await store.pools_before(["P"], 20) == {"P": (10, {ALGO: 500, USDC: 50}, 1796326010)}
     assert await store.pools_before(["P"], 10) == {}
+    # A read of the pool's reserves moves its round, not its last swap.
+    assert await store.set_pool_reserves("P", 7, 8, 30)
+    (p,) = await store.load_pools()
+    assert (p.reserve_a, p.round, p.swap_ts) == (7, 30, 1796326020)
     got = await store.swaps_between(0, 100, 1796326000, 1796326100)
     assert [s.amount_in for s in got] == [big, big]
 

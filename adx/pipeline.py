@@ -102,4 +102,4 @@ class Processor:
             return
         for s in swaps:
             self.pools.update(s)
-        self.prices.refresh()
+        self.prices.refresh(max(s.timestamp for s in swaps))

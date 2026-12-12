@@ -28,6 +28,10 @@ class Pool:
     reserve_b: int = 0
     round: int = 0
     ts: int = 0              # block time of `round`, when known
+    # Block time of the pool's last swap we know of (0: none). Unlike
+    # `round`, a read of the pool's own reserves doesn't move it: it says
+    # whether anyone trades the pool, so whether its price is kept in line.
+    swap_ts: int = 0
 
     @property
     def constant_product(self) -> bool:
@@ -58,7 +62,7 @@ class PoolBook:
         if b in s.reserves:
             p.reserve_b = s.reserves[b]
         p.round = s.round
-        p.ts = s.timestamp
+        p.ts = p.swap_ts = s.timestamp
         return p
 
     def add(self, p: Pool) -> None:

@@ -203,6 +203,64 @@ def test_prices_dont_depend_on_which_asset_is_asked_first(tmp_path):
         assert got[J].algo == pytest.approx(1.0)
 
 
+def test_an_idle_pool_prices_only_what_no_traded_pool_reaches(tmp_path):
+    # 12-09 17:30: AETF/HAY (idle since 12-08 13:56, 23.2k ALGO of HAY) put AETF
+    # at 35.1 ALGO; its traded HOG pool said 33.8. fUSDC, priced through AETF,
+    # was 4% high with it.
+    HAY, AETF, HOG, FUSDC, Q = 3_999_000_011, 3581842047, 3178895177, 971384592, 3_999_000_012
+    now = 1_796_500_000
+    assets = book(tmp_path, *(Asset(a, str(a), str(a), 6)
+                              for a in (USDC, HAY, AETF, HOG, FUSDC, Q)))
+
+    def prices(hay_side: int, idle_for: int, timed: bool = True) -> Prices:
+        pb = PoolBook()
+        pb.seed("usdc", PROTOCOL_TINYMAN_V2, 1, {ALGO: 8_600_000 * 10**6, USDC: 860_000 * 10**6})
+        pb.seed("hay", PROTOCOL_TINYMAN_V2, 1, {HAY: 200_000_000 * 10**6, ALGO: 100_000_000 * 10**6})
+        pb.seed("aetf-hay", PROTOCOL_PACT, 2, {AETF: hay_side * 10 // 702, HAY: hay_side})
+        pb.seed("hog", PROTOCOL_TINYMAN_V2, 1, {HOG: 6_000 * 10**6, ALGO: 13_800 * 10**6})
+        pb.seed("hog-aetf", PROTOCOL_PACT, 2, {HOG: 4_000 * 10**6, AETF: 272_189_349})
+        pb.seed("fusdc-aetf", PROTOCOL_PACT, 2, {FUSDC: 1_000 * 10**6, AETF: 400 * 10**6})
+        pb.seed("q", PROTOCOL_TINYMAN_V2, 1, {Q: 1_000 * 10**6, ALGO: 2_000 * 10**6})
+        for p in pb.pools.values():
+            p.swap_ts = now - 60
+        pb.pools["aetf-hay"].swap_ts = now - idle_for
+        pb.pools["q"].swap_ts = now - idle_for
+        p = Prices(pb, lambda a: assets.get(a).decimals)
+        p.refresh(now if timed else None)
+        return p
+
+    # Traded an hour ago: the deepest pool prices, as ever.
+    p = prices(46_400 * 10**6, idle_for=3_600)
+    assert p.price(AETF).algo == pytest.approx(35.1, rel=1e-3)
+    assert p.price(AETF).depth_algo == pytest.approx(23_200)
+    # Idle for two days: AETF from the traded HOG pool, and fUSDC through it.
+    p = prices(46_400 * 10**6, idle_for=2 * 86_400)
+    assert p.price(AETF).algo == pytest.approx(33.8, rel=1e-6)
+    assert p.price(AETF).depth_algo == pytest.approx(9_200)
+    assert p.price(FUSDC).algo == pytest.approx(0.4 * 33.8, rel=1e-6)
+    # Nothing traded reaches Q: its idle pool still prices it, at its own depth.
+    assert p.price(Q).algo == pytest.approx(2.0)
+    assert p.price(Q).depth_algo == pytest.approx(2_000)
+    # Over 1/STALE_FACTOR times deeper than the traded path, idle still wins.
+    p = prices(46_400 * 10**8, idle_for=2 * 86_400)
+    assert p.price(AETF).algo == pytest.approx(35.1, rel=1e-3)
+    # Never given a block time, no pool is idle.
+    p = prices(46_400 * 10**6, idle_for=2 * 86_400, timed=False)
+    assert p.price(AETF).algo == pytest.approx(35.1, rel=1e-3)
+
+
+def test_a_swap_dates_a_pool_and_a_read_of_its_reserves_does_not():
+    pb = PoolBook()
+    s = Swap(round=10, timestamp=1_796_400_000, offset=1, group="", top_index=0,
+             protocol_id=PROTOCOL_TINYMAN_V2, pool="P", app_id=1, trader="T", executor=None,
+             via_app=None, asset_in=ALGO, amount_in=5, asset_out=USDC, amount_out=1,
+             reserves={ALGO: 1_000, USDC: 100})
+    p = pb.update(s)
+    assert (p.round, p.swap_ts) == (10, 1_796_400_000)
+    pb.seed("P", PROTOCOL_TINYMAN_V2, 1, {ALGO: 2_000, USDC: 200}, 20)   # the enricher's read
+    assert (p.reserve(ALGO), p.round, p.swap_ts) == (2_000, 20, 1_796_400_000)
+
+
 def test_a_swap_is_valued_by_its_deepest_leg_and_never_above_that_depth(tmp_path):
     J, K = 3_999_000_001, 3_999_000_002
     p = _prices(tmp_path, {USDC: 6, GOBTC: 8, J: 0, K: 0}, {

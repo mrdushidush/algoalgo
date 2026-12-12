@@ -64,9 +64,9 @@ class Backfill:
             prior = before.get(p.address)
             if prior is None:
                 continue
-            rnd, res = prior
+            rnd, res, ts = prior
             self.pools.add(Pool(p.address, p.protocol_id, p.app_id, p.asset_a, p.asset_b,
-                                res.get(p.asset_a, 0), res.get(p.asset_b, 0), rnd))
+                                res.get(p.asset_a, 0), res.get(p.asset_b, 0), rnd, ts, ts))
         self.prices.refresh()
 
     async def run(self, start: int, end: int, cursor: str | None = BACKFILL) -> None:
@@ -233,6 +233,10 @@ async def replay(store: Store, first: int, last: int, chunk: int = 2000, whole: 
     if whole:
         meta = {p.address: p for p in await store.load_pools()}
         born = await store.pool_births(first)
+        # A pool there before the stored history traded at some time we
+        # can't know: it counts as traded at the start (not idle, as the
+        # follower then counted it) until it goes idle like any other.
+        start_ts = await store.block_ts(first) or 0
         for addr, (rnd, reserves) in (await store.pools_first_state()).items():
             p = meta.get(addr)
             if p is None or addr in bf.pools.pools or len(reserves) != 2:
@@ -241,6 +245,7 @@ async def replay(store: Store, first: int, last: int, chunk: int = 2000, whole: 
                 events.append((born[addr] - 1, addr, p.protocol_id, p.app_id, reserves, rnd - 1))
             else:
                 bf.pools.seed(addr, p.protocol_id, p.app_id, reserves, rnd - 1)
+                bf.pools.pools[addr].swap_ts = start_ts
         events += [(rnd, c.address, c.protocol_id, c.app_id,
                     {c.asset_a: c.reserve_a, c.asset_b: c.reserve_b}, rnd)
                    for rnd, c in await store.pool_corrections()]

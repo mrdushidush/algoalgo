@@ -190,7 +190,7 @@ class Ingest:
                 self.pools.add(p)
             await self.assets.ensure({a for p in self.pools.pools.values()
                                       for a in (p.asset_a, p.asset_b)})
-            self.prices.refresh()
+            self.prices.refresh(int(time.time()))
             if cur is not None:
                 log.warning(
                     "stored up to round %d, %d rounds behind the tip (more than %d): "
@@ -226,13 +226,14 @@ class Ingest:
                 prior = before.get(p.address)
                 if prior is None:
                     continue  # first traded inside the window: unknown until then
-                p.round, res = prior
+                p.round, res, p.ts = prior
+                p.swap_ts = p.ts
                 p.reserve_a, p.reserve_b = res.get(p.asset_a, 0), res.get(p.asset_b, 0)
             self.pools.add(p)
         # Pact pools aren't vouched for by the database: each is checked
         # again (one read) the first time it trades after a start.
         await self.assets.ensure({a for p in pools for a in (p.asset_a, p.asset_b)})
-        self.prices.refresh()
+        self.prices.refresh(first.ts)
         by_round: dict[int, list] = {}
         for s in swaps:
             by_round.setdefault(s.round, []).append(s)

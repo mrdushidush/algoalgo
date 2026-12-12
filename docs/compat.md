@@ -17,11 +17,12 @@ each served path's parameters against it, and each answer against its schemas.
 
 ## Known issues
 
-- **An idle pool can skew a price.** Each asset is priced along its deepest path to ALGO or USD,
-  and a pool that nobody trades any more still counts. On 2026-12-09 an idle AETF/HAY pool put AETF
-  ~4% high for hours, and with it the assets priced through AETF (the Folks fAssets, HOG) by 4-6%.
-  A fix, where pools idle for a while don't set prices, is in progress; stored candles will be
-  re-derived once it lands.
+- **A thin path can skew a price.** An asset with no deep pool of its own is priced through the
+  pools that reach it. The Folks fAssets reach ALGO only through AETF, and when AETF's pools run
+  thin (2026-12-11: about 13 ALGO deep) their prices can be 5-10% off. `confidence` shows it.
+- **Candles stored before idle pools were discounted** (see Prices below) still carry the old
+  prices: on 2026-12-09 an idle AETF/HAY pool put AETF ~4% high for hours, and the fAssets and HOG
+  priced through it 4-6%. They will be re-derived.
 
 ## Served
 
@@ -59,9 +60,12 @@ aggregator), `/usage`, `/protocols/volume` and `/assets/{id}/composition`.
 - **Venues:** Tinyman 1.1 and 2, Pact and Pact StableSwap. Vestige also listed Algofi, HumbleSwap,
   rug.ninja and the LST protocols. Swaps, volumes and TVL on other venues are not counted.
 - **History** starts on 2026-12-03 at 17:30 UTC, and grows as we follow the chain.
-- **Prices** are the mid of the asset's deepest pool after each block. Vestige used the last trade's
-  price, fee included. `confidence` is d / (d + 1000), where d is the ALGO depth on the far side of
-  the pool that sets the price (1 for ALGO and USDC).
+- **Prices** are the mid of the asset's deepest pool after each block. A pool nobody has swapped in
+  for 12 hours counts as a tenth as deep when the pools are compared: nothing keeps its price in line,
+  so a traded pool at least a tenth as deep prices instead. An asset that only idle pools reach is
+  still priced by them. Vestige used the last trade's price, fee included. `confidence` is
+  d / (d + 1000), where d is the ALGO depth on the far side of the pool that sets the price (1 for
+  ALGO and USDC).
 - **TVL** can't be inflated by a pool's own prices. A pool with ALGO or USDC on a side is worth
   twice that side. Any other pool is worth twice its smaller side, capped at twice the depth behind
   either asset's price. An asset's TVL is the value of the pools it is in.

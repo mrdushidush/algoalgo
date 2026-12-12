@@ -352,13 +352,18 @@ class Store:
         return [{**dict(r), "total": int(r["total"])} for r in rows]
 
     async def load_pools(self) -> list[Pool]:
+        """Every stored pool as it stands, with the time of its last stored
+        swap (`swap_ts`, 0 if none)."""
         rows = await self._pool.fetch(
             """SELECT p.address, p.protocol_id, p.app_id, p.asset_1, p.asset_2, p.reserve_1,
-                      p.reserve_2, p.round, b.ts
-               FROM pools p LEFT JOIN blocks b ON b.round = p.round""")
+                      p.reserve_2, p.round, b.ts, s.ts AS swap_ts
+               FROM pools p LEFT JOIN blocks b ON b.round = p.round
+               LEFT JOIN LATERAL (
+                   SELECT ts FROM swaps WHERE swaps.pool = p.address
+                   ORDER BY ts DESC, txn_offset DESC LIMIT 1) s ON true""")
         return [Pool(r["address"], r["protocol_id"], r["app_id"], r["asset_1"], r["asset_2"],
                      int(r["reserve_1"]), int(r["reserve_2"]), r["round"],
-                     int(r["ts"].timestamp()) if r["ts"] is not None else 0) for r in rows]
+                     _epoch(r["ts"]) or 0, _epoch(r["swap_ts"]) or 0) for r in rows]
 
     async def pools_first_state(self) -> dict[str, tuple[int, dict[int, int]]]:
         """Each pool's reserves just before its first stored swap (that
@@ -418,24 +423,26 @@ class Store:
                                   r["asset_2"], int(r["reserve_1"]), int(r["reserve_2"]),
                                   r["round"])) for r in rows]
 
-    async def pools_before(self, addresses: Sequence[str], rnd: int,
-                           ts: int | None = None) -> dict[str, tuple[int, dict[int, int]]]:
+    async def pools_before(self, addresses: Sequence[str], rnd: int, ts: int | None = None
+                           ) -> dict[str, tuple[int, dict[int, int], int]]:
         """Each pool's reserves after its last stored swap before `rnd`:
-        {address: (round, {asset: reserve})}. `ts`, the timestamp of `rnd`,
-        only narrows the chunks searched."""
+        {address: (round, {asset: reserve}, that swap's time)}. `ts`, the
+        timestamp of `rnd`, only narrows the chunks searched."""
         if not addresses:
             return {}
         rows = await self._pool.fetch(
-            """SELECT p.address, s.round, s.asset_in, s.reserve_in, s.asset_out, s.reserve_out
+            """SELECT p.address, s.round, s.ts, s.asset_in, s.reserve_in, s.asset_out,
+                      s.reserve_out
                FROM unnest($1::text[]) AS p(address)
                CROSS JOIN LATERAL (
-                   SELECT round, asset_in, reserve_in, asset_out, reserve_out FROM swaps
+                   SELECT round, ts, asset_in, reserve_in, asset_out, reserve_out FROM swaps
                    WHERE swaps.pool = p.address AND swaps.round < $2
                      AND swaps.ts <= $3 AND reserve_in IS NOT NULL AND reserve_out IS NOT NULL
                    ORDER BY ts DESC, txn_offset DESC LIMIT 1) s""",
             list(addresses), rnd, _dt(ts) if ts is not None else datetime.max.replace(tzinfo=UTC))
         return {r["address"]: (r["round"], {r["asset_in"]: int(r["reserve_in"]),
-                                            r["asset_out"]: int(r["reserve_out"])})
+                                            r["asset_out"]: int(r["reserve_out"])},
+                               _epoch(r["ts"]))
                 for r in rows}
 
     async def asset_swaps(self, asset: int, limit: int) -> list[dict]:
