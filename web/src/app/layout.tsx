@@ -4,7 +4,7 @@ import "./globals.css";
 // The name, then what it is, so a search for "Algorand DEX" still finds it.
 const TITLE = "AlgoAlgo: Algorand DEX, live";
 const DESCRIPTION =
-  "Every swap on Algorand's DEXes as it lands: Tinyman and Pact, block by block. Whales, arbitrage, liquidations. Free, no sign-up.";
+  "Every swap on Algorand's DEXes as it lands: Tinyman, Pact and LiquiHog, block by block. Whales, arbitrage, liquidations. Free, no sign-up.";
 
 export const metadata: Metadata = {
   // Where the site lives, for absolute share-card URLs (set at launch).

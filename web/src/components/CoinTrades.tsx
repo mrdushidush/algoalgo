@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { fmtVal, useDenom } from "@/lib/denom";
 import { clock, fmtAmount, loraAccount, loraGroup, tickerOf } from "@/lib/format";
+import { viaText } from "@/lib/routers";
 import { API_URL, live, useLive } from "@/lib/store";
 import type { AddrName, Meta } from "@/lib/types";
 import { Addr } from "./Addr";
@@ -123,7 +124,7 @@ export function CoinTrades({ id }: { id: number }) {
                     </span>
                   </td>
                   <td className="num">{t.usd != null ? fmtVal(d, t.usd) : "—"}</td>
-                  <td className="opt muted">{t.venue}{t.via ? " · router" : ""}</td>
+                  <td className="opt muted">{t.venue}{t.via ? viaText(t.via) : ""}</td>
                   <td>
                     <a className="link" href={loraAccount(t.trader)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
                       <Addr a={t.trader} />

@@ -148,3 +148,76 @@ def test_algo_usd_ignores_a_pool_far_from_the_median():
     # unless it claims more than half the ALGO.
     assert algo_usd([deep, (99.0, 8_000_000e6)]) == pytest.approx(0.1195)
     assert algo_usd([deep, (0.0001, 50_000e6), (99.0, 50_000e6)]) == pytest.approx(0.1195)
+
+
+HOG = 3178895177
+STAMM_V2_ALGO_HOG = 3797658062        # in fixture block 67821245
+
+
+def stamm_app(creator: str, aa: int = ALGO, ab: int = HOG) -> dict:
+    return {"creator": creator, "global": {"aa": aa, "ab": ab, "xa": 1, "xb": 1, "m": 14}}
+
+
+async def test_stamm_kind_needs_a_stamm_factory_as_maker_and_reads_once():
+    from adx.decode.swap import PROTOCOL_STAMM_V1, PROTOCOL_STAMM_V2
+    from adx.market.pools import STAMM_FACTORIES, StammApps
+
+    v1, v2 = (get_application_address(a) for a in sorted(STAMM_FACTORIES))
+    algod = StubAlgod({
+        3544865492: stamm_app(v1, 1284444444, HOG),
+        STAMM_V2_ALGO_HOG: stamm_app(v2),
+        FAKE: stamm_app(STRANGER),
+        4_242_424_243: {"creator": v2, "global": {"aa": HOG, "ab": ALGO, "xa": 1, "xb": 1}},
+        4_242_424_244: {"creator": v2, "global": {"aa": ALGO, "ab": HOG}},   # no reserves
+    })
+    stamm = StammApps(algod)
+    assert await stamm.kind(3544865492) == PROTOCOL_STAMM_V1
+    assert stamm.assets(3544865492) == (1284444444, HOG)
+    assert await stamm.kind(STAMM_V2_ALGO_HOG) == PROTOCOL_STAMM_V2
+    assert await stamm.kind(FAKE) is None and stamm.assets(FAKE) is None
+    assert await stamm.kind(4_242_424_243) is None     # its pair the wrong way round
+    assert await stamm.kind(4_242_424_244) is None
+    assert await stamm.kind(999) is None               # no such app
+    reads = algod.reads
+    await stamm.kind(STAMM_V2_ALGO_HOG)
+    await stamm.kind(FAKE)
+    assert algod.reads == reads
+
+
+async def stamm_processor(apps: dict[int, dict], monkeypatch, with_stamm: bool = True):
+    from adx.market.pools import StammApps
+
+    algod = StubAlgod(apps)
+    assets = AssetBook(algod, None)
+    pools = PoolBook()
+    prices = Prices(pools, lambda a: assets.get(a).decimals if assets.get(a) else 0)
+    proc = pipeline.Processor(assets, pools, PactApps(algod), prices,
+                              stamm=StammApps(algod) if with_stamm else None)
+    monkeypatch.setattr(pipeline, "unpack_block", lambda raw: raw)
+    return proc, pools
+
+
+async def test_a_stamm_swap_counts_only_from_a_pool_a_factory_made(monkeypatch):
+    from adx.decode.swap import PROTOCOL_STAMM_V2
+    from adx.market.pools import STAMM_FACTORIES
+
+    blk = unpack_block((BLOCKS / "67821245.msgpack").read_bytes())
+    pool = get_application_address(STAMM_V2_ALGO_HOG)
+    v2 = get_application_address(max(STAMM_FACTORIES))
+
+    proc, pools = await stamm_processor({STAMM_V2_ALGO_HOG: stamm_app(v2)}, monkeypatch)
+    d = await proc.process(67821245, blk)
+    (s,) = [x for x in d.swaps if x.app_id == STAMM_V2_ALGO_HOG]
+    assert s.protocol_id == PROTOCOL_STAMM_V2
+    p = pools.pools[pool]
+    assert (p.asset_a, p.reserve_a, p.asset_b, p.reserve_b) == (HOG, 23133534215, ALGO, 53632458888)
+
+    # The same call on an app nobody's factory made, or on a pool of another
+    # pair, or with no registry at all: not a swap.
+    for apps, with_stamm in (({STAMM_V2_ALGO_HOG: stamm_app(STRANGER)}, True),
+                             ({STAMM_V2_ALGO_HOG: stamm_app(v2, ALGO, USDC)}, True),
+                             ({STAMM_V2_ALGO_HOG: stamm_app(v2)}, False)):
+        proc, pools = await stamm_processor(apps, monkeypatch, with_stamm)
+        d = await proc.process(67821245, blk)
+        assert all(x.app_id != STAMM_V2_ALGO_HOG for x in d.swaps)
+        assert pool not in pools.pools

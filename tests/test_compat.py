@@ -669,3 +669,28 @@ async def test_ticks_update_fills_units_and_lockup_only(store, tmp_path):
     assert any(a["lockup"] > b["lockup"] for a, b in zip(filled, live))
     # Again: nothing left to fill.
     assert await derive_ticks(store, ROUNDS[0], ROUNDS[-1], fill=True) == 0
+
+
+def test_stamm_pool_state_is_its_deepest_tier_and_its_tier_sums():
+    from adx.decode.swap import PROTOCOL_STAMM_V1, PROTOCOL_STAMM_V2
+    from adx.market.enrich import pool_state_reserves
+
+    # The v2 ALGO/HOG pool's globals on 12-13 (tiers 0 and 4 empty).
+    hog = 3178895177
+    state = {"aa": ALGO, "ab": hog, "xa": 54931371191, "xb": 23448216584,
+             "t0_la": 3797658085, "t0_ra": 0, "t0_rb": 0,
+             "t1_la": 3797658087, "t1_lp": 4981083733188445, "t1_ra": 41397736483, "t1_rb": 17666368744,
+             "t2_la": 3797658089, "t2_lp": 1268534854848773, "t2_ra": 10537037316, "t2_rb": 4505839949,
+             "t3_la": 3797658091, "t3_lp": 359742996640512, "t3_ra": 2996597392, "t3_rb": 1276007891,
+             "t4_la": 3797658093, "t4_ra": 0, "t4_rb": 0}
+    assert pool_state_info(PROTOCOL_STAMM_V2, state) == (3797658087, 4981083733188445, 1000)
+    # No tier holds anything: the first tier's token, the pool not gone.
+    empty = {k: (0 if k.endswith(("_ra", "_rb", "_lp")) else v) for k, v in state.items()}
+    assert pool_state_info(PROTOCOL_STAMM_V2, empty) == (3797658085, 0, 300)
+    assert pool_state_info(PROTOCOL_STAMM_V1, {"aa": ALGO, "ab": hog}) is None
+    assert pool_state_info(PROTOCOL_STAMM_V1, {"tp_la": 9, "tp_ra": 5, "tp_lp": 2}) == (9, 2, 0)
+
+    p = Pool(addr(1), PROTOCOL_STAMM_V2, 3797658062, hog, ALGO)    # asset_a: the higher id
+    assert pool_state_reserves(p, state) == (23448216584, 54931371191)
+    assert pool_state_reserves(p, {**state, "ab": USDC}) is None
+    assert pool_state_reserves(p, {"aa": ALGO, "ab": hog}) is None

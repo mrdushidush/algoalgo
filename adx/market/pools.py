@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from algosdk.logic import get_application_address
 
-from adx.decode.swap import PROTOCOL_PACT_STABLE, Swap
+from adx.decode.swap import PROTOCOL_PACT_STABLE, PROTOCOL_STAMM_V1, PROTOCOL_STAMM_V2, Swap
 from adx.market.pact_legacy import LEGACY_POOLS
 
 log = logging.getLogger(__name__)
@@ -151,4 +151,50 @@ class PactApps:
 
     def assets(self, app_id: int) -> tuple[int, int] | None:
         """(primary, secondary) of a pool `kind` confirmed."""
+        return self._assets.get(app_id)
+
+
+# STAMM's pool factories, one per contract generation. Every STAMM pool is
+# created by its factory's app address, which only the factory's own code
+# can do.
+STAMM_FACTORIES = {3544766605: PROTOCOL_STAMM_V1, 3797125682: PROTOCOL_STAMM_V2}
+STAMM_CREATORS = {get_application_address(a): p for a, p in STAMM_FACTORIES.items()}
+
+
+class StammApps:
+    """Which apps that took a STAMM swap call are STAMM pools, of which
+    generation (its protocol id), and their pair (aa, ab): one read per app.
+
+    As with Pact, the keys prove nothing (any app can write xa / xb), so a
+    pool must also be one a STAMM factory made.
+
+    A failed read raises: the caller retries the block rather than drop a
+    swap it can't classify."""
+
+    def __init__(self, algod):
+        self._algod = algod
+        self._kind: dict[int, int | None] = {}
+        self._assets: dict[int, tuple[int, int]] = {}
+
+    async def kind(self, app_id: int) -> int | None:
+        """The pool's protocol id, or None for any other app."""
+        if app_id in self._kind:
+            return self._kind[app_id]
+        app = await self._algod.application(app_id)
+        kind = None
+        gs = app["global"] if app else {}
+        aa, ab = gs.get("aa"), gs.get("ab")
+        if (isinstance(aa, int) and isinstance(ab, int) and aa < ab
+                and "xa" in gs and "xb" in gs):
+            kind = STAMM_CREATORS.get(app["creator"])
+            if kind is not None:
+                self._assets[app_id] = (aa, ab)
+            else:
+                log.warning("app %d has STAMM's keys but no STAMM factory made it (creator %s): "
+                            "its swaps are ignored", app_id, app["creator"])
+        self._kind[app_id] = kind
+        return kind
+
+    def assets(self, app_id: int) -> tuple[int, int] | None:
+        """(aa, ab) of a pool `kind` confirmed."""
         return self._assets.get(app_id)

@@ -11,6 +11,7 @@ import { memo, type ReactNode, useEffect, useState } from "react";
 import { fmtVal, useDenom, type Denom } from "@/lib/denom";
 import { clock, fmtAmount, loraAccount, loraGroup, TIER_ICON, TIER_NAME, tickerOf } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
+import { viaText } from "@/lib/routers";
 import { useLive } from "@/lib/store";
 import type { ChainEvent, Meta, Trade } from "@/lib/types";
 import { Addr } from "./Addr";
@@ -70,7 +71,7 @@ const Row = memo(function Row({ t, meta, d }: { t: Trade; meta: Record<number, M
         {!arb && t.path.length > 2 && <span className="faint"> · via {t.path.slice(1, -1).map((a) => ticker(meta, a)).join(", ")}</span>}
         {" · "}
         {t.venues.join(" + ")}
-        {t.via != null && <span className="faint"> · router</span>}
+        {t.via != null && <span className="faint">{viaText(t.via)}</span>}
       </span>
       <span className="who">
         <span

@@ -3,14 +3,16 @@
 from pathlib import Path
 
 import pytest
+from algosdk.logic import get_application_address
 
-from adx.chain.block import unpack_block, walk
+from adx.chain.block import as_bytes, unpack_block, walk
 from adx.decode import swaps_in_block
 from adx.decode.swap import PROTOCOL_PACT, PROTOCOL_TINYMAN_V1_1, PROTOCOL_TINYMAN_V2, vestige_row
 from adx.decode.tinyman_v1 import fixed_output_in
 
 BLOCKS = Path(__file__).parent / "fixtures" / "blocks"
 USDC, FOLKS, XALGO, USDT = 31566704, 3203964481, 1134696561, 312769
+ALGO, HOG = 0, 3178895177
 V1_ALGO_USDC = "FPOU46NB"
 
 
@@ -69,7 +71,8 @@ def test_tinyman_fixed_output_nets_out_the_change():
 
 
 def test_inner_tinyman_swap_credits_the_top_level_sender():
-    swaps = swaps_in_block(load(67546961))
+    everything = swaps_in_block(load(67546961))
+    swaps = [s for s in everything if s.protocol_id == PROTOCOL_TINYMAN_V2]
     assert len(swaps) == 2
     for s in swaps:
         assert s.via_app == 2588332081
@@ -77,6 +80,9 @@ def test_inner_tinyman_swap_credits_the_top_level_sender():
     assert (swaps[0].asset_in, swaps[0].asset_out) == (FOLKS, XALGO)
     assert (swaps[1].asset_in, swaps[1].asset_out) == (XALGO, 0)
     assert swaps[0].offset < swaps[1].offset
+    # Its first two legs went through STAMM pools: the whole loop, in order.
+    loop = [(s.asset_in, s.asset_out) for s in everything if s.trader.startswith("URKF45CZ")]
+    assert loop == [(ALGO, HOG), (HOG, FOLKS), (FOLKS, XALGO), (XALGO, ALGO)]
 
 
 def test_pact_top_level_swap():
@@ -134,3 +140,60 @@ def test_tinyman_v1_fixed_output_formula_is_clamped_on_drained_pools():
     # 12-04, pool QBWLSOYF with 1 microALGO left: the formula says the
     # whole token reserve, the trader sent 4694585545 (= the pool's change).
     assert fixed_output_in(15183178595221, 1, 1510959894) > 4694585545
+
+
+HOGSWAP_ROUTER = 3687031461     # its app address sends the router's deposits
+
+
+def stamm_swaps(rnd: int):
+    from adx.decode.swap import STAMM_PROTOCOLS
+    return [s for s in swaps_in_block(load(rnd)) if s.protocol_id in STAMM_PROTOCOLS]
+
+
+def test_stamm_top_level_swap_amounts_from_transfers_reserves_from_the_sums():
+    # ARBHOGQW paid ALGO into the v2 ALGO/HOG pool and called swap (tier 1)
+    # itself; the pool's log says the same 27131424 in, 11690019 out.
+    (s,) = stamm_swaps(67821245)
+    assert s.app_id == 3797658062 and s.trader.startswith("ARBHOGQW")
+    assert s.executor is None and s.via_app is None
+    assert (s.asset_in, s.amount_in) == (ALGO, 27131424)
+    assert (s.asset_out, s.amount_out) == (HOG, 11690019)
+    # xa / xb: all of the pool's tiers (here only tier 1 moved).
+    assert s.reserves == {ALGO: 53632458888, HOG: 23133534215}
+
+
+def test_stamm_swaps_through_the_hogswap_router_credit_its_user():
+    # J5ZLE6SU sold HOG for USDC through HogSwap: part on a first-generation
+    # pool, part on a second-generation one split over three tiers. The
+    # router's mint into the ALGO/HOG pool in the same block is no trade.
+    a, b = stamm_swaps(67825623)
+    for s in (a, b):
+        assert s.via_app == HOGSWAP_ROUTER and s.trader.startswith("J5ZLE6SU")
+        assert s.executor == get_application_address(HOGSWAP_ROUTER)
+        assert (s.asset_in, s.asset_out) == (HOG, USDC)
+    assert (a.app_id, a.amount_in, a.amount_out) == (3544789279, 474975, 105441)
+    assert a.reserves == {USDC: 9281134, HOG: 42193937}
+    assert (b.app_id, b.amount_in, b.amount_out) == (3797541975, 12349616, 2708028)
+
+
+def test_stamm_mints_and_burns_are_not_swaps():
+    # 67820003: the router burns ALGO/HOG LP tokens for both assets.
+    assert stamm_swaps(67820003) == []
+    assert all(s.app_id != 3797658062 for s in stamm_swaps(67825623))
+
+
+def test_stamm_amounts_match_the_pools_own_swap_logs():
+    # The second generation logs each tier's leg: (tier, a->b, in, out, ...).
+    from adx.decode import stamm
+    checked = 0
+    for rnd in (67821245, 67825623):
+        for ref in walk(load(rnd)):
+            s = stamm.decode(ref, rnd, 0)
+            legs = [as_bytes(x) for x in ref.dt.get("lg") or []] if s else []
+            legs = [x for x in legs if x[:2] == b"\x01S" and len(x) == 50]
+            if not legs:
+                continue
+            f = [[int.from_bytes(x[2 + 8 * i:10 + 8 * i], "big") for i in range(6)] for x in legs]
+            assert (s.amount_in, s.amount_out) == (sum(x[2] for x in f), sum(x[3] for x in f))
+            checked += 1
+    assert checked == 2

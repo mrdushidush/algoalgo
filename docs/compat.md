@@ -27,7 +27,7 @@ each served path's parameters against it, and each answer against its schemas.
 |---|---|
 | `GET /ping` | `{"message": "pong"}` |
 | `GET /networks`, `/networks/{id}` | Algorand mainnet only (`network_id=0`) |
-| `GET /protocols`, `/protocols/{id}` | The venues we index: 1 Tinyman 1.1, 2 Tinyman 2.0, 3 Pact, 4 Pact StableSwap (Vestige's ids). `tvl` in ALGO |
+| `GET /protocols`, `/protocols/{id}` | The venues we index: 1 Tinyman 1.1, 2 Tinyman 2.0, 3 Pact, 4 Pact StableSwap (Vestige's ids), and 18 LiquiHog STAMM 1.0, 19 LiquiHog STAMM 2.0 (Vestige never listed STAMM; its ids stop at 17). `tvl` in ALGO |
 | `GET /assets?asset_ids=` | Metadata, role addresses, total supply (base units) |
 | `GET /assets/list` | Every filter, `order_by`, `limit`/`offset`, `denominating_asset_id` |
 | `GET /assets/search?query=` | Ticker, name or id |
@@ -54,9 +54,11 @@ aggregator), `/usage`, `/protocols/volume` and `/assets/{id}/composition`.
 
 ## Where it differs
 
-- **Venues:** Tinyman 1.1 and 2, Pact and Pact StableSwap. Vestige also listed Algofi, HumbleSwap,
-  rug.ninja and the LST protocols. Swaps, volumes and TVL on other venues are not counted.
-- **History** starts on 2026-12-03 at 17:30 UTC, and grows as we follow the chain.
+- **Venues:** Tinyman 1.1 and 2, Pact and Pact StableSwap, and LiquiHog's STAMM pools (both
+  contract generations). Vestige also listed Algofi, HumbleSwap, rug.ninja and the LST protocols.
+  Swaps, volumes and TVL on other venues are not counted.
+- **History** starts on 2026-12-03 at 17:30 UTC, and grows as we follow the chain. STAMM swaps count
+  from 2026-12-13 on, the day they were added.
 - **Prices** are the mid of the asset's deepest pool after each block. A pool nobody has swapped in
   for 12 hours counts as a tenth as deep when the pools are compared: nothing keeps its price in line,
   so a traded pool at least a tenth as deep prices instead. An asset that only idle pools reach is
@@ -75,9 +77,11 @@ aggregator), `/usage`, `/protocols/volume` and `/assets/{id}/composition`.
   which takes a few minutes for a newly seen asset: an unread role would look like "none".
 - **Pools:** a pool's `id` comes from its address (its first 6 bytes, below 2^53); Vestige numbered
   them itself. Until a pool's own state is read, `fee` is the venue's default and `token_id` and
-  `token_supply` are 0. A pool's `created_at` is its LP token's creation, or failing that its first
-  swap we saw. Reserves move with each swap. Deposits and withdrawals show at the pool's next swap,
-  or at the daily read of its state, whichever comes first.
+  `token_supply` are 0. A STAMM pool holds its pair in up to six fee tiers, each with its own LP
+  token: it is one pool here, its reserves the tiers' sums, and its `fee`, `token_id` and
+  `token_supply` those of its deepest tier. A pool's `created_at` is its LP token's creation, or
+  failing that its first swap we saw. Reserves move with each swap. Deposits and withdrawals show
+  at the pool's next swap, or at the daily read of its state, whichever comes first.
 - **Swaps:** each pool swap on our venues is its own row (`type` 0), so a routed trade shows as one
   row per hop. Vestige listed a route as one `type` 1 row, and counted its hops on venues we don't
   index. Both legs carry the swap's one value, where Vestige valued each leg at its own asset's

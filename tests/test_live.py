@@ -22,9 +22,14 @@ def swaps(rnd: int) -> list[Swap]:
 
 
 def test_hops_in_one_group_are_one_routed_trade():
-    (t,) = assemble(swaps(67546961))
-    assert t.path == [FOLKS, XALGO, ALGO]
-    assert (t.amount_in, t.amount_out) == (829837, 19896106)
+    # URKF45CZ's two Tinyman hops were the end of a loop whose first two
+    # legs went through STAMM pools: one trade, an arbitrage cycle.
+    hog = 3178895177
+    other, t = assemble(swaps(67546961))
+    assert other.trader.startswith("CLPBRZXE") and other.path == [hog, ALGO]
+    assert t.path == [ALGO, hog, FOLKS, XALGO, ALGO]
+    assert (t.amount_in, t.amount_out) == (19845110, 19896106)
+    assert t.venues == {"LiquiHog", "Tinyman"}
     assert t.via == 2588332081
 
 

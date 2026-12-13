@@ -6,7 +6,8 @@ from the chain once and kept in the database (adx.api.compat reads it):
   block time, from our own blocks or a header read;
 - each pool's LP token, LP supply and swap fee: one read of the pool's own
   state (Tinyman: the pool account's local state in its validator app;
-  Pact: the pool app's globals), and its LP token's creation, as above.
+  Pact and STAMM: the pool app's globals), and its LP token's creation, as
+  above.
   Deposits and withdrawals move a pool's LP supply and reserves, and we
   don't decode them, so every pool is read again a day after its last
   read. The same read gives its reserves: a pool that hasn't swapped in
@@ -25,7 +26,7 @@ import time
 from adx.chain.algod import Algod, BudgetExhausted
 from adx.db.store import Store
 from adx.decode.swap import (PROTOCOL_PACT, PROTOCOL_PACT_STABLE, PROTOCOL_TINYMAN_V1_1,
-                             PROTOCOL_TINYMAN_V2)
+                             PROTOCOL_TINYMAN_V2, STAMM_PROTOCOLS)
 from adx.market.pools import Pool
 
 log = logging.getLogger(__name__)
@@ -35,6 +36,10 @@ ZERO_ADDRESS = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"
 ROLES = ("manager", "reserve", "freeze", "clawback")
 # Tinyman 1.1 charges 0.3% on every pool (its pools keep no fee setting).
 TINYMAN_V1_FEE_PPM = 3000
+# STAMM's fee tiers, by the character their globals carry (t<c>_ra ...):
+# fixed in the contract, not kept in state. Tier "p" (first generation only)
+# takes no fee beyond its 1-unit floor.
+STAMM_TIER_FEE_PPM = {"0": 300, "1": 1000, "2": 3000, "3": 10_000, "4": 30_000, "p": 0}
 # Every pool's state is read again a day after its last read.
 STALE_AFTER = 86_400
 # After a failed read, an asset or pool waits this long before the next try.
@@ -51,12 +56,29 @@ def role(addr: str | None) -> str | None:
     return addr if addr and addr != ZERO_ADDRESS else None
 
 
+def stamm_tier(state: dict) -> str | None:
+    """A STAMM pool's deepest tier (most of asset aa), whose LP token and
+    fee stand for the pool's; the first tier with an LP token if none holds
+    any. None without tiers."""
+    tiers = [c for c in STAMM_TIER_FEE_PPM if isinstance(state.get(f"t{c}_la"), int)]
+    if not tiers:
+        return None
+    return max(tiers, key=lambda c: (int(state.get(f"t{c}_ra") or 0), -tiers.index(c)))
+
+
 def pool_state_info(protocol_id: int, state: dict | None) -> tuple[int, int, int | None] | None:
     """(LP token id, LP tokens issued, fee in parts per million) from a
-    pool's state: Tinyman's local state in its validator, Pact's globals.
-    None if there's no such state (a pool closed out, an app deleted)."""
+    pool's state: Tinyman's local state in its validator, Pact's and
+    STAMM's globals (STAMM: of its deepest tier, each tier has its own LP
+    token and fee). None if there's no such state (a pool closed out, an
+    app deleted)."""
     if not state:
         return None
+    if protocol_id in STAMM_PROTOCOLS:
+        c = stamm_tier(state)
+        if c is None:
+            return None
+        return int(state[f"t{c}_la"]), int(state.get(f"t{c}_lp") or 0), STAMM_TIER_FEE_PPM[c]
     if protocol_id == PROTOCOL_TINYMAN_V2:
         if "pool_token_asset_id" not in state:
             return None
@@ -99,6 +121,11 @@ def pool_state_reserves(p: Pool, state: dict | None) -> tuple[int, int] | None:
         if set(res) != {p.asset_a, p.asset_b}:
             return None
         return res[p.asset_a], res[p.asset_b]
+    elif p.protocol_id in STAMM_PROTOCOLS:
+        # xa / xb: every tier's reserves of aa / ab (aa < ab: asset_b, asset_a).
+        if (state.get("aa"), state.get("ab")) != (p.asset_b, p.asset_a):
+            return None
+        keys = ("xb", "xa")
     else:
         return None
     if any(not isinstance(state.get(k), int) for k in keys):
@@ -241,7 +268,7 @@ class Enricher:
     async def pool(self, p: Pool, token_id: int | None) -> None:
         now = int(time.time())
         try:
-            if p.protocol_id in (PROTOCOL_PACT, PROTOCOL_PACT_STABLE):
+            if p.protocol_id in (PROTOCOL_PACT, PROTOCOL_PACT_STABLE) or p.protocol_id in STAMM_PROTOCOLS:
                 state = await self._read(self.algod.app_global_state(p.app_id))
             else:
                 state = await self._read(self.algod.local_state(p.address, p.app_id))

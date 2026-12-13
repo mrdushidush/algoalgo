@@ -12,12 +12,19 @@ PROTOCOL_TINYMAN_V1_1 = 1
 PROTOCOL_TINYMAN_V2 = 2
 PROTOCOL_PACT = 3
 PROTOCOL_PACT_STABLE = 4
+# LiquiHog's STAMM pools, one id per contract generation (each has its own
+# factory). Vestige never listed them; its ids stop at 17.
+PROTOCOL_STAMM_V1 = 18
+PROTOCOL_STAMM_V2 = 19
+STAMM_PROTOCOLS = frozenset({PROTOCOL_STAMM_V1, PROTOCOL_STAMM_V2})
 
 PROTOCOL_NAMES = {
     PROTOCOL_TINYMAN_V1_1: "Tinyman v1",
     PROTOCOL_TINYMAN_V2: "Tinyman",
     PROTOCOL_PACT: "Pact",
     PROTOCOL_PACT_STABLE: "Pact",
+    PROTOCOL_STAMM_V1: "LiquiHog",
+    PROTOCOL_STAMM_V2: "LiquiHog",
 }
 
 
@@ -43,7 +50,8 @@ class Swap:
     fee: int = 0             # base units of asset_in, where the protocol reports it
     # Pact: the call's two foreign assets, in its order (reserves[order[0]] is
     # the pool's "A"). The pipeline checks them against the pool's CONFIG.
-    # Not stored.
+    # STAMM: the pair the call named (aa, ab), checked against the pool's
+    # globals. Not stored.
     order: tuple[int, ...] = field(default=(), compare=False, repr=False)
 
     @property

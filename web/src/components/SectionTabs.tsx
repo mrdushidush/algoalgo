@@ -118,7 +118,7 @@ function Tabs({ active }: { active: TabKey | null }) {
 
 function AlgoLead() {
   const swaps = useLive((s) => s.totals?.swaps);
-  return <span className="sec-live">{swaps != null ? `${fmtInt(swaps)} swaps, last hour` : "Tinyman and Pact, live"}</span>;
+  return <span className="sec-live">{swaps != null ? `${fmtInt(swaps)} swaps, last hour` : "Tinyman, Pact, LiquiHog, live"}</span>;
 }
 
 function HlLead({ k }: { k: SectionKey }) {

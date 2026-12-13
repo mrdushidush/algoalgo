@@ -6,7 +6,8 @@ Four kinds, strongest first; the page styles each its own way:
               public source, shown on hover: a wrong "Binance" would tell
               people who is selling when it isn't, so nothing is guessed.
   - protocol: accounts our own code knows: Folks Finance's apps and reserve,
-              xALGO staking, Tinyman's and Pact's apps, our donation address.
+              xALGO staking, Tinyman's, Pact's and STAMM's apps, the HogSwap
+              router, our donation address.
   - pool:     a DEX pool we've seen trade ("Tinyman ALGO/USDC pool").
   - nfd:      the account's NFD (.algo name), from NFDomains' reverse lookup.
               Only NFDs whose owner proved they hold the address (a verified
@@ -37,7 +38,7 @@ from adx.decode.events import FOLKS_LOANS, XALGO_APP_ID
 from adx.decode.swap import PROTOCOL_NAMES, PROTOCOL_PACT_STABLE
 from adx.market.assets import AssetBook, clean_text
 from adx.market.live import quote_rank
-from adx.market.pools import PACT_DEPLOYERS, PACT_FACTORIES, Pool, PoolBook
+from adx.market.pools import PACT_DEPLOYERS, PACT_FACTORIES, STAMM_FACTORIES, Pool, PoolBook
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +68,12 @@ FOLKS_POOLS = {
     1258524099: "SILVER", 1044267181: "OPUL", 1166982094: "WMPL",
 }
 FOLKS_RESERVE = "Q5Q5FC5PTYQIUX5PGNTEW22UJHJHVVUEMMWV2LSG6MGT33YQ54ST7FEIGA"
+# Routers whose app address hands swaps to pools for their users, by app id
+# (each from its maker's own SDK). The web keeps the same list
+# (web/src/lib/routers.ts) to name a trade's router.
+ROUTERS = {
+    3687031461: "HogSwap",   # LiquiHog's HogSwap v3 (hogswap-v3-py-sdk ROUTER_APP_ID)
+}
 
 
 def protocol_names(donation_address: str = "") -> dict[str, str]:
@@ -81,6 +88,9 @@ def protocol_names(donation_address: str = "") -> dict[str, str]:
     out[get_application_address(tinyman_v1.VALIDATOR_APP_ID)] = "Tinyman v1.1 app"
     out.update({get_application_address(app): "Pact pool factory" for app in PACT_FACTORIES})
     out.update({a: "Pact deployer" for a in PACT_DEPLOYERS})
+    out.update({get_application_address(app): "LiquiHog STAMM pool factory"
+                for app in STAMM_FACTORIES})
+    out.update({get_application_address(app): f"{name} router" for app, name in ROUTERS.items()})
     if donation_address:
         out[donation_address] = "AlgoAlgo donations"
     return out

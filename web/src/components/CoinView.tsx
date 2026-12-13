@@ -192,7 +192,7 @@ export function CoinView({ id }: { id: number }) {
             </div>
             {!known && status === "live" && (
               <p className="muted coin-note">
-                Nobody traded asset {id} on Tinyman or Pact in the last hour. Its chart above still shows what we stored.
+                Nobody traded asset {id} on Tinyman, Pact or LiquiHog in the last hour. Its chart above still shows what we stored.
               </p>
             )}
           </section>
