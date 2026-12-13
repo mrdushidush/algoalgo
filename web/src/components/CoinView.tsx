@@ -80,6 +80,19 @@ export function CoinView({ id }: { id: number }) {
   // What a bookmark keeps: the pair the link names (?q=), else the coin.
   const bm = mark(String(id), own(q) ? q : null);
 
+  // The server's summary of this coin (adx/api/seo.py), sent at the end of
+  // the page for crawlers that run no JavaScript: moved in under the trades,
+  // or dropped if it's another coin's (the page opened on one coin, then
+  // moved to this one without a load). The slot has no children of React's,
+  // so React never touches what's moved in; it goes with the slot.
+  const aboutSlot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = document.getElementById("adx-about");
+    if (!el) return;
+    if (el.dataset.id === String(id) && aboutSlot.current) aboutSlot.current.appendChild(el);
+    else el.remove();
+  }, [id]);
+
   // Watching this coin: the server counts it, the tape shows only its trades.
   useEffect(() => {
     setPrefs({ focus: id });
@@ -200,6 +213,7 @@ export function CoinView({ id }: { id: number }) {
           <Boundary name="trades">
             <CoinTrades id={id} />
           </Boundary>
+          <div ref={aboutSlot} className="coin-about-slot" />
         </div>
         <Boundary name="tape">
           <Tape />

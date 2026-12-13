@@ -111,6 +111,14 @@ class Settings:
     # socket that sends it a moderator (hide, mute); empty: none can.
     chat: bool = field(default_factory=lambda: _env("CHAT", "1") in ("1", "true", "yes"))
     chat_admin_key: str = field(default_factory=lambda: _env("CHAT_ADMIN_KEY", "").strip())
+    # The exported page (web/out, or the release the server's site symlink
+    # points at): /coin is served from its coin.html with the coin's head and
+    # numbers filled in, for crawlers (adx.api.seo). Empty: /coin isn't served.
+    site_dir: Path | None = field(default_factory=lambda: Path(_env("SITE_DIR", ""))
+                                  if _env("SITE_DIR", "") else None)
+    # The site's URL, for canonical links and the sitemap. Empty: the URL in
+    # the export's robots.txt (built for its site).
+    site_url: str = field(default_factory=lambda: _env("SITE_URL", "").strip().rstrip("/"))
     # Browser origins allowed to call the API (the Next.js dev server).
     cors_origins: tuple[str, ...] = field(default_factory=lambda: tuple(
         o.strip() for o in _env(

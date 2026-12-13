@@ -81,6 +81,17 @@ The script does four things:
 - writes `/opt/adx/caddy/sites/dex.caddy` from `deploy/caddy/site.caddy`;
 - has the running Caddy validate the new config before it reloads. A config it refuses is put back as it was.
 
+**For search engines and AI crawlers** (`adx/api/seo.py`): `/coin` and `/sitemap.xml` go to the
+app, not to the files. The app reads the published pages read-only (`/opt/adx/www` mounted at
+`/srv/adx`, `ADX_SITE_DIR=/srv/adx/site` in `deploy/compose.yaml`) and serves `coin.html` with the
+coin's title, description, canonical link and an About block filled in; the site's URL comes from
+the `Sitemap:` line of the published `robots.txt`. So **push.sh before push-web.sh** when both
+change: a Caddy that sends `/coin` to an app without the route would answer 404. While the app is
+down, Caddy serves the plain `coin.html` (with the 502). Search consoles' ownership tags go in
+`web/.env.production.local` (git ignores it) as `GOOGLE_SITE_VERIFICATION=` (Search Console's
+"HTML tag" token) and `BING_SITE_VERIFICATION=` (Bing Webmaster Tools' `msvalidate.01`), then
+push-web.sh.
+
 **Wiring the edge Caddy, once:**
 - **`adx-edge`:** a Docker network that no compose project owns, so a `down` of either keeps it
   (`docker network create adx-edge`). The app joins it as `adx-api` (`deploy/compose.yaml`).

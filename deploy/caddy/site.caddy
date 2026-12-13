@@ -40,6 +40,15 @@ __HOST__ {
 		reverse_proxy adx-api:8400
 	}
 
+	# A coin's page and the sitemap: the app serves the exported coin.html
+	# with that coin's title, description and numbers filled in, for
+	# crawlers that run no JavaScript (adx.api.seo). If the app is down, the
+	# plain file (handle_errors below).
+	@seo path /coin /coin.html /sitemap.xml
+	handle @seo {
+		reverse_proxy adx-api:8400
+	}
+
 	# The page: static files from `ADX_EXPORT=1 next build`.
 	handle {
 		root * /srv/adx/site
@@ -52,6 +61,20 @@ __HOST__ {
 		try_files {path} {path}.html
 		file_server {
 			hide .*
+		}
+	}
+
+	# The app unreachable (a restart): a coin's page as exported, with the
+	# error's status, so a crawler comes back and a person gets the page,
+	# which reconnects by itself.
+	handle_errors 502 503 504 {
+		@coin path /coin /coin.html
+		handle @coin {
+			root * /srv/adx/site
+			header Cache-Control "no-cache"
+			header -Server
+			rewrite * /coin.html
+			file_server
 		}
 	}
 

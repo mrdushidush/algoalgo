@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { AssetTable } from "@/components/AssetTable";
 import { Boundary } from "@/components/Boundary";
 import { Shell } from "@/components/Shell";
+import { SiteAbout } from "@/components/SiteAbout";
 
 const TITLE = "Every Algorand asset: prices, volume, TVL, market cap · AlgoAlgo";
 // The site's own card (app/opengraph-image.png, a frame of the live page): a
@@ -16,6 +17,7 @@ const DESCRIPTION =
 export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
+  alternates: { canonical: "/assets" },
   openGraph: { title: TITLE, description: DESCRIPTION, type: "website", siteName: "AlgoAlgo", images: [CARD] },
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION, images: [CARD] },
 };
@@ -26,6 +28,7 @@ export default function Page() {
       <Boundary name="asset table">
         <AssetTable page />
       </Boundary>
+      <SiteAbout />
     </Shell>
   );
 }

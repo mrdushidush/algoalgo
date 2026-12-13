@@ -13,6 +13,7 @@ const DESCRIPTION = "The S&P 500, the Nasdaq-100 and the largest US companies, l
 export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
+  alternates: { canonical: "/stonks" },
   openGraph: { title: TITLE, description: DESCRIPTION, type: "website", siteName: "AlgoAlgo", images: [CARD] },
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION, images: [CARD] },
 };

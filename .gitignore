@@ -10,3 +10,4 @@ web/tsconfig.tsbuildinfo
 .env
 web/out/
 deploy/local.env
+web/.env*.local

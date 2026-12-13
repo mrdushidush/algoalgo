@@ -1,19 +1,26 @@
 import type { Metadata, Viewport } from "next";
+import { SITE_DESCRIPTION, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 // The name, then what it is, so a search for "Algorand DEX" still finds it.
 const TITLE = "AlgoAlgo: Algorand DEX, live";
-const DESCRIPTION =
-  "Every swap on Algorand's DEXes as it lands: Tinyman, Pact and LiquiHog, block by block. Whales, arbitrage, liquidations. Free, no sign-up.";
+const DESCRIPTION = SITE_DESCRIPTION;
+
+// Search consoles' ownership checks, as meta tags, if set at build (in
+// web/.env.production.local, which git ignores): Google Search Console's
+// "HTML tag" token, Bing Webmaster Tools' msvalidate.01.
+const GOOGLE = process.env.GOOGLE_SITE_VERIFICATION;
+const BING = process.env.BING_SITE_VERIFICATION;
 
 export const metadata: Metadata = {
   // Where the site lives, for absolute share-card URLs (set at launch).
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
+  metadataBase: new URL(SITE_URL),
   title: TITLE,
   description: DESCRIPTION,
   applicationName: "AlgoAlgo",
   openGraph: { title: TITLE, description: DESCRIPTION, type: "website", siteName: "AlgoAlgo" },
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
+  verification: { google: GOOGLE || undefined, other: BING ? { "msvalidate.01": BING } : undefined },
 };
 
 export const viewport: Viewport = {

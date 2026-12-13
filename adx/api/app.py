@@ -18,6 +18,9 @@ ADX_COMPAT_PREFIX (/api) a drop-in for Vestige's v4 API (adx.api.compat).
     GET  /v1/assets/sparks           the table's week lines (needs the database)
     GET  /v1/social/stats            people here now, visitors and humans a day,
                                      most watched and liked, donations
+    GET  /coin?id=N                  the exported coin page with that coin's head and
+                                     numbers, for crawlers (adx.api.seo; ADX_SITE_DIR)
+    GET  /sitemap.xml                the home page, /assets and the coins worth indexing
 """
 
 import asyncio
@@ -35,6 +38,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from starlette.requests import HTTPConnection
 
+from adx.api import seo
 from adx.api.compat import (SPARK_STEP, Compat, compat_router, spark_grid, spark_view,
                             table_view)
 from adx.api.gate import ClientGate, SnapshotCache, TokenBuckets, TTLCache, ip_key
@@ -62,6 +66,8 @@ MAX_TS = 4_102_444_800   # 2100-01-01: candle times past it are a typo (or a pro
 WS_MAX_BYTES = 4096
 # Seconds a send to a page may take before its socket is dropped.
 SEND_TIMEOUT = 20.0
+# The pages served for crawlers (adx.api.seo), paced like /v1.
+SEO_PATHS = ("/coin", "/coin.html", "/sitemap.xml")
 
 
 def interval_seconds(interval: str) -> int:
@@ -243,10 +249,10 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.middleware("http")
     async def pace(request: Request, call_next):
-        """Each IP's requests to /v1, and apart from those to the compatible
-        API, paced: a burst, then a steady rate."""
+        """Each IP's requests to /v1 and the crawlers' pages, and apart from
+        those to the compatible API, paced: a burst, then a steady rate."""
         path = request.url.path
-        bucket = (http_pace if path.startswith("/v1/")
+        bucket = (http_pace if path.startswith("/v1/") or path in SEO_PATHS
                   else compat_pace if compat and path.startswith(compat) else None)
         if bucket is not None and not bucket.take(client_ip(request)):
             return Response('{"detail":"too many requests"}', status_code=429,
@@ -449,6 +455,67 @@ def create_app(settings: Settings) -> FastAPI:
                                         {"Retry-After": "5"}) from None
                 out = _json(spark_view(points, rows, now))
                 spark_cache.put(0, out)
+        return out
+
+    # The pages for crawlers (adx.api.seo): a coin's page a minute old at
+    # most, the sitemap ten.
+    site = seo.SiteFiles(settings.site_dir, settings.site_url)
+    if settings.site_dir is not None and site.coin() is None:
+        log.error("ADX_SITE_DIR has no coin.html: /coin answers 503 (the site's plain file)")
+    page_cache = TTLCache(60.0, 1024, max_bytes=16 << 20)
+    sitemap_cache = TTLCache(600.0, 1)
+
+    def page(text: str, status: int = 200) -> Response:
+        headers = {"Cache-Control": "no-cache"}
+        if status == 503:
+            headers["Retry-After"] = "30"
+        return Response(text, status, headers, media_type="text/html; charset=utf-8")
+
+    @app.get("/coin", include_in_schema=False)
+    @app.get("/coin.html", include_in_schema=False)
+    async def coin_page(request: Request):
+        """The exported coin page, with the coin's title, description,
+        canonical link and About block (adx.api.seo.coin_page). While the
+        asset table can't be built: the page as exported, 503, so a crawler
+        comes back and a person still gets the page."""
+        template, url = site.coin(), site.url()
+        if template is None or url is None:
+            raise HTTPException(503, "the site's files aren't here", {"Retry-After": "30"})
+        aid = seo.parse_coin_id(request.query_params.get("id"))
+        key = (aid, template[0])
+        out = page_cache.get(key)
+        if out is not None:
+            return out
+        ing: Ingest = app.state.ingest
+        try:
+            rows = await table_state.assets(ing)
+        except Busy:
+            return page(template[1], 503)
+        r = rows.get(aid) if aid is not None else None
+        coin = (seo.describe(r, ing, seo.listed_names(rows, ing.assets))
+                if r is not None else None)
+        out = page(seo.coin_page(template[1], url, coin, int(time.time())))
+        if coin is not None:    # made-up ids don't take a known coin's place
+            page_cache.put(key, out)
+        return out
+
+    @app.get("/sitemap.xml", include_in_schema=False)
+    async def sitemap():
+        url = site.url()
+        if url is None:
+            raise HTTPException(503, "no site URL", {"Retry-After": "300"})
+        out = sitemap_cache.get(0)
+        if out is not None:
+            return out
+        ing: Ingest = app.state.ingest
+        try:
+            rows = await table_state.assets(ing)
+        except Busy:
+            raise HTTPException(503, "busy: try again shortly", {"Retry-After": "30"}) from None
+        out = Response(seo.sitemap(url, seo.indexed_coins(rows, ing),
+                                   time.strftime("%Y-%m-%d", time.gmtime())),
+                       media_type="application/xml")
+        sitemap_cache.put(0, out)
         return out
 
     @app.get("/v1/social/stats")

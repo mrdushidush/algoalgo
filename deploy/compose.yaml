@@ -107,6 +107,9 @@ services:
     environment:
       ADX_API_HOST: 0.0.0.0
       ADX_DATA_DIR: /data
+      # The published pages (push-web.sh), read-only: /coin is served from
+      # their coin.html with the coin's numbers filled in (adx.api.seo).
+      ADX_SITE_DIR: /srv/adx/site
       # Nodely limits requests per IP, shared with anything else on this IP:
       # catch up gently.
       ADX_FETCH_CONCURRENCY: "2"
@@ -120,6 +123,8 @@ services:
       - ./src:/src:ro
       - deps:/venv:ro
       - appdata:/data
+      # `site` is a relative symlink into releases/, so the whole of www.
+      - ./www:/srv/adx:ro
     ports:
       - "127.0.0.1:8400:8400"
     # The public site's proxy (an edge Caddy) reaches the API as adx-api:8400

@@ -1532,3 +1532,28 @@ html[data-chart-full] .toasts { display: none; }
 .presence-chat .chat-badge { position: absolute; top: -9px; right: -12px; }
 /* Phones: "● 5 · Chat". */
 @media (max-width: 640px) { .presence-label { display: none; } }
+
+/* Visually hidden, still read by screen readers and search engines. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* A coin's About block (adx/api/seo.py, moved in by CoinView.tsx) and the
+   site's (SiteAbout.tsx): plain sentences for people and crawlers. */
+.coin-about-slot:empty { display: none; }
+.coin-about, .site-about { font-size: 13px; line-height: 1.55; padding-bottom: 4px; }
+.coin-about h2.card-title, .site-about h2.card-title { margin: 0; }
+.coin-about p, .site-about p { margin: 0 14px 10px; max-width: 85ch; }
+.coin-about ul { margin: 0 14px 10px; padding-left: 18px; }
+.coin-about li { margin: 2px 0; }
+.site-about code { font-size: 12px; overflow-wrap: anywhere; }
+/* Before the page's script moves it in, at the end of <body>. */
+body > .coin-about { max-width: 1648px; margin: 12px auto; }
