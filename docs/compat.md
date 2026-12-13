@@ -20,9 +20,6 @@ each served path's parameters against it, and each answer against its schemas.
 - **A thin path can skew a price.** An asset with no deep pool of its own is priced through the
   pools that reach it. The Folks fAssets reach ALGO only through AETF, and when AETF's pools run
   thin (2026-12-11: about 13 ALGO deep) their prices can be 5-10% off. `confidence` shows it.
-- **Candles stored before idle pools were discounted** (see Prices below) still carry the old
-  prices: on 2026-12-09 an idle AETF/HAY pool put AETF ~4% high for hours, and the fAssets and HOG
-  priced through it 4-6%. They will be re-derived.
 
 ## Served
 

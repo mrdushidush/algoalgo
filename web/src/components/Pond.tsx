@@ -1,26 +1,31 @@
 "use client";
 
-// The pond: every asset that traded in the last hour is a bubble wearing its
-// logo. Area = its volume (or the size of its move); the ring's color = its
-// price change (down ← gray → up) over the chosen period. Each trade pulses the bubbles it
-// touches and floats its size up from the bubble; a shark or whale sends a
-// shockwave that shoves the neighbours.
+// The pond: every asset that traded in the chosen period (the last hour, 24
+// hours or week) is a bubble wearing its logo. Area = its volume over the
+// period (or the size of its move); the ring's color = its price change
+// (down ← gray → up) over the period. The hour comes from the live feed, the
+// day and the week from the stored candles (lib/window.ts), priced now by
+// the feed. Each trade pulses the bubbles it touches and floats its size up
+// from the bubble; a shark or whale sends a shockwave that shoves the
+// neighbours.
 //
 // It's a toy too: grab a bubble and fling it (it knocks the others about
 // and bounces off the walls), tap the water to make a splash, click a
-// bubble for its card (price, the hour's chart, a link to its page). Full
-// screen fills the window. The hot list below is its table view.
+// bubble for its card (price, the period's chart, a link to its page). Full
+// screen fills the window. The hot list below is its table view (the hour).
 
 import Link from "next/link";
 import { forceCollide, forceManyBody, forceSimulation, forceX, forceY, type SimulationNodeDatum } from "d3-force";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Candle } from "@/lib/chart/candles";
 import { coinHref } from "@/lib/coin";
-import { chg, currentDenom, fmtPx, fmtVal, sparkIn, USD, useDenom, type Denom } from "@/lib/denom";
+import { currentDenom, fmtPx, fmtVal, sparkIn, USD, useDenom, type Denom } from "@/lib/denom";
 import { fmtPct, fmtInt, fmtAmount, tickerOf } from "@/lib/format";
 import { avatarStops, initials, logoImage } from "@/lib/logos";
 import { getPrefs, setPrefs, usePrefs, type Prefs } from "@/lib/prefs";
-import { live, useLive } from "@/lib/store";
+import { API_URL, live, useLive } from "@/lib/store";
 import { ALGO, USD_STABLES, type AssetSum, type Meta, type Trade } from "@/lib/types";
+import { useWindowData, type WindowData, type WinKey } from "@/lib/window";
 import { AssetIcon, Unverified } from "./AssetIcon";
 import { Delta } from "./Delta";
 import { LikeButton, Watchers } from "./Social";
@@ -30,8 +35,17 @@ import { TipRow, Tooltip } from "./Tooltip";
 const COUNTS = [30, 50, 100];
 const FILL_SHARE = 0.5; // of the canvas area
 const MOVE_FLOOR = 0.002; // sized by move, a coin that barely moved still shows
-// The change that gets full color: hourly moves are mostly 1-3%, 5-minute ones a fraction.
-const CHANGE_FULL = { "5m": 0.02, "1h": 0.05 } as const;
+type Period = Prefs["pondPeriod"];
+const PERIODS: { key: Period; label: string; short: string; text: string; win: WinKey | null }[] = [
+  { key: "1h", label: "1H", short: "1h", text: "last hour", win: null },
+  { key: "24h", label: "24H", short: "24h", text: "last 24 hours", win: "day" },
+  { key: "1w", label: "1W", short: "1w", text: "last week", win: "week" },
+];
+const periodOf = (k: string) => PERIODS.find((p) => p.key === k) ?? PERIODS[0];
+// The change that gets full color: hourly moves are mostly 1-3%; of the 50
+// coins with the most volume on 2026-12-12, four in five moved under 9.4% in
+// a day and under 29% in the week (ALGO itself fell 29% that week).
+const CHANGE_FULL: Record<Period, number> = { "1h": 0.05, "24h": 0.1, "1w": 0.25 };
 const HEIGHT = 480;
 // Phones get a shorter pond, so the tape below it is in reach.
 const heightFor = (w: number) => (w < 600 ? 360 : HEIGHT);
@@ -51,7 +65,9 @@ const LOGO_BASE = "#e9ebef";
 // A logo drawn a little larger than its disc, so its own round edge is cut off.
 const LOGO_ZOOM = 1.06;
 
-type Period = Prefs["pondPeriod"];
+/** A bubble's numbers for the period: its price now and its change over the
+ * period (USD), and the period's swaps, volume, buys and sells (USD). */
+type Item = { id: number; p: number | null; d: number | null; c: number | null; n: number; v: number; b: number; s: number };
 
 type Node = SimulationNodeDatum & {
   id: number;
@@ -124,18 +140,58 @@ function rgba(color: string, a: number): string {
   return `rgba(${r},${g},${b},${a})`;
 }
 
-/** An asset's change over the period, in the chosen currency (the currency itself in USD). */
-function moveOf(a: AssetSum | undefined, d: Denom, period: Period): number | null {
-  if (!a) return null;
-  const raw = period === "5m" ? a.c5m : a.c1h;
-  return a.id === d.id ? (raw ?? null) : chg(d, raw, period);
+/** An asset's numbers for the period: the hour from the live feed, the day
+ * and the week from the stored candles, priced now by the feed when it has
+ * the asset (else by the server, a minute ago at most). */
+function itemOf(period: Period, id: number, assets: Record<number, AssetSum>, win: WindowData | null): Item | undefined {
+  const a = assets[id];
+  const key = periodOf(period).win;
+  if (!key) return a && { id, p: a.p, d: a.d, c: a.c1h, n: a.n, v: a.v, b: a.b, s: a.s };
+  const r = win?.rows[id];
+  if (!r) return undefined;
+  const st = r[key];
+  const p = a?.p ?? r.p;
+  const c = p != null && st.then ? p / st.then - 1 : null;
+  return { id, p, d: a?.d ?? r.d, c, n: st.n, v: st.v, b: st.b, s: st.s };
 }
 
-function pondAssets(assets: Record<number, AssetSum>, focus: number | null, count: number): AssetSum[] {
-  const list = Object.values(assets).filter((a) => a.id !== ALGO && !USD_STABLES.has(a.id) && a.v > 0);
+function itemsFor(period: Period, assets: Record<number, AssetSum>, win: WindowData | null): Record<number, Item> {
+  const ids = periodOf(period).win ? Object.keys(win?.rows ?? {}) : Object.keys(assets);
+  const out: Record<number, Item> = {};
+  for (const k of ids) {
+    const it = itemOf(period, Number(k), assets, win);
+    if (it) out[it.id] = it;
+  }
+  return out;
+}
+
+/** The currency's own change over the period (0 for USD), to convert the
+ * others' by: an asset up 2% while ALGO is up 5% is down ~2.9% in ALGO. */
+function ownChange(d: Denom, period: Period, win: WindowData | null): number | null {
+  if (d.key === "USD") return 0;
+  const key = periodOf(period).win;
+  if (!key) return d.c1h;
+  const then = d.id == null ? null : win?.rows[d.id]?.[key].then;
+  return then ? d.rate / then - 1 : null;
+}
+
+/** An asset's change over the period, in the chosen currency (the currency itself in USD). */
+function moveOf(a: Item | undefined, d: Denom, own: number | null): number | null {
+  if (!a || a.c == null || !isFinite(a.c)) return null;
+  if (a.id === d.id || d.key === "USD") return a.c;
+  return own == null ? null : (1 + a.c) / (1 + own) - 1;
+}
+
+/** Its change over each period, in the currency. */
+function movesOf(id: number, d: Denom, assets: Record<number, AssetSum>, win: WindowData | null) {
+  return PERIODS.map((p) => ({ p, c: moveOf(itemOf(p.key, id, assets, win), d, ownChange(d, p.key, win)) }));
+}
+
+function pondAssets(items: Record<number, Item>, focus: number | null, count: number): Item[] {
+  const list = Object.values(items).filter((a) => a.id !== ALGO && !USD_STABLES.has(a.id) && a.v > 0);
   list.sort((a, b) => b.v - a.v);
   const top = list.slice(0, count);
-  if (focus != null && !top.some((a) => a.id === focus) && assets[focus]) top.push(assets[focus]);
+  if (focus != null && !top.some((a) => a.id === focus) && items[focus]) top.push(items[focus]);
   return top;
 }
 
@@ -146,23 +202,29 @@ export function Pond() {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const assets = useLive((s) => s.assets);
-  const meta = useLive((s) => s.meta);
+  const liveMeta = useLive((s) => s.meta);
   const prefs = usePrefs();
   const d = useDenom();
+  const { data: win, error: winError } = useWindowData();
+  const period: Period = periodOf(prefs.pondPeriod).key;
+  const items = useMemo(() => itemsFor(period, assets, win), [period, assets, win]);
+  const own = ownChange(d, period, win);
+  // Names and logos: the feed's, and the stored candles' for coins quiet this hour.
+  const meta = useMemo(() => (win ? { ...win.meta, ...liveMeta } : liveMeta), [win, liveMeta]);
   const [size, setSize] = useState({ w: 0, h: HEIGHT });
   const [hover, setHover] = useState<{ id: number; x: number; y: number } | null>(null);
   const [card, setCard] = useState<{ id: number; x: number; y: number; r: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [max, setMax] = useState(false);
   const count = COUNTS.includes(prefs.pondCount) ? prefs.pondCount : 50;
-  const period: Period = prefs.pondPeriod === "5m" ? "5m" : "1h";
 
   const st = useRef({
     nodes: new Map<number, Node>(),
     rings: [] as Ring[],
     floats: [] as Float[],
     splashes: [] as Splash[],
-    assets: {} as Record<number, AssetSum>,
+    items: {} as Record<number, Item>,
+    own: 0 as number | null, // the currency's own change over the period
     meta: {} as Record<number, Meta>,
     hover: null as number | null,
     card: null as number | null,
@@ -176,7 +238,8 @@ export function Pond() {
   });
 
   // Keep the latest data where the animation loop and the handlers can read it.
-  st.current.assets = assets;
+  st.current.items = items;
+  st.current.own = own;
   st.current.meta = meta;
   st.current.hover = hover?.id ?? null;
   st.current.card = card?.id ?? null;
@@ -215,9 +278,9 @@ export function Pond() {
     const s = st.current;
     const { w, h } = size;
     if (!w) return;
-    const list = pondAssets(assets, prefs.focus, count);
-    const weight = (a: AssetSum) =>
-      prefs.pondSize === "move" ? Math.max(Math.abs(moveOf(a, d, period) ?? 0), MOVE_FLOOR) : a.v;
+    const list = pondAssets(items, prefs.focus, count);
+    const weight = (a: Item) =>
+      prefs.pondSize === "move" ? Math.max(Math.abs(moveOf(a, d, own) ?? 0), MOVE_FLOOR) : a.v;
     const total = list.reduce((acc, x) => acc + weight(x), 0) || 1;
     const k = Math.sqrt((FILL_SHARE * w * h) / (Math.PI * total));
     const rmax = Math.min(w, h) * 0.2;
@@ -241,7 +304,7 @@ export function Pond() {
     }
     for (const n of s.nodes.values()) if (!keep.has(n.id)) n.dying = true;
     s.sim.nodes([...s.nodes.values()]);
-  }, [assets, size, prefs.focus, prefs.pondSize, period, count, d, meta]);
+  }, [items, size, prefs.focus, prefs.pondSize, count, d, own, meta]);
 
   // Trades: pulses, floating sizes, shockwaves.
   useEffect(() => {
@@ -390,10 +453,10 @@ export function Pond() {
       // The hovered or held bubble is drawn last, on top.
       const order = [...s.nodes.values()].sort((a, b) => a.hot - b.hot);
       for (const n of order) {
-        const a = s.assets[n.id];
+        const a = s.items[n.id];
         const rr = radius(n);
         if (rr < 1) continue;
-        const c = moveOf(a, denom, period);
+        const c = moveOf(a, denom, s.own);
         const fill = changeColor(p, c, period);
         const dim = focus != null && focus !== n.id && s.card !== n.id;
         ctx.globalAlpha = dim ? 0.3 : 1;
@@ -557,13 +620,19 @@ export function Pond() {
     s.sim.alpha(0.4);
   };
 
-  const ha = hover && !dragging ? assets[hover.id] : null;
+  const ha = hover && !dragging ? items[hover.id] : null;
   const social = useLive((s) => s.social);
   const hm = hover ? meta[hover.id] : null;
-  const shown = pondAssets(assets, null, count).length;
+  const shown = pondAssets(items, null, count).length;
   const hd = hover && hover.id === d.id ? USD : d;
-  const periodText = period === "5m" ? "last 5 min" : "last hour";
+  const per = periodOf(period);
+  const periodText = per.text;
   const full = CHANGE_FULL[period] * 100;
+  const empty = !per.win
+    ? "Waiting for the first trades…"
+    : !win
+      ? winError ? "The day and the week didn't load: trying again each minute" : "Loading…"
+      : `No trades in the ${periodText}`;
 
   return (
     <section ref={section} className={`card pond ${max ? "max" : ""}`}>
@@ -571,7 +640,7 @@ export function Pond() {
         <span>The pond</span>
         <div className="pond-ctl">
           <div className="seg" role="group" aria-label="Bubble size">
-            <button aria-pressed={prefs.pondSize === "vol"} onClick={() => setPrefs({ pondSize: "vol" })} title="Bubble area = volume, last hour">
+            <button aria-pressed={prefs.pondSize === "vol"} onClick={() => setPrefs({ pondSize: "vol" })} title={`Bubble area = volume, ${periodText}`}>
               Volume
             </button>
             <button aria-pressed={prefs.pondSize === "move"} onClick={() => setPrefs({ pondSize: "move" })} title="Bubble area = how far the price moved">
@@ -579,9 +648,9 @@ export function Pond() {
             </button>
           </div>
           <div className="seg" role="group" aria-label="Period">
-            {(["5m", "1h"] as const).map((k) => (
-              <button key={k} aria-pressed={period === k} onClick={() => setPrefs({ pondPeriod: k })}>
-                {k}
+            {PERIODS.map((k) => (
+              <button key={k.key} aria-pressed={period === k.key} onClick={() => setPrefs({ pondPeriod: k.key })} title={`Volume and price change, ${k.text}`}>
+                {k.label}
               </button>
             ))}
           </div>
@@ -608,21 +677,25 @@ export function Pond() {
           onPointerCancel={(e) => release(e, true)}
           onPointerLeave={() => !st.current.drag && setHover(null)}
           onClick={onClick}
-          aria-label="Bubble chart of assets by volume in the last hour; the table below lists the same assets"
+          aria-label={`Bubble chart of assets by volume in the ${periodText}; the table below lists the last hour's`}
           role="img"
         />
-        {shown === 0 && <div className="pond-empty">Waiting for the first trades…</div>}
-        {card && assets[card.id] && (
+        {shown === 0 && <div className="pond-empty">{empty}</div>}
+        {card && items[card.id] && (
           <PondCard
             key={card.id}
-            id={card.id}
+            item={items[card.id]}
+            period={period}
+            moves={movesOf(card.id, card.id === d.id ? USD : d, assets, win)}
+            meta={meta[card.id]}
+            spark={assets[card.id]?.spark ?? null}
             style={cardStyle(card, size)}
             onClose={() => setCard(null)}
           />
         )}
       </div>
       <div className="pond-legend">
-        <span>Size: {prefs.pondSize === "vol" ? "volume, last hour" : `the move, ${periodText}`}</span>
+        <span>Size: {prefs.pondSize === "vol" ? `volume, ${periodText}` : `the move, ${periodText}`}</span>
         <span>·</span>
         <span>Ring: price change, {periodText}</span>
         <span className="num">−{full}%</span>
@@ -639,10 +712,11 @@ export function Pond() {
             {tickerOf(hm, hover.id)} <Unverified m={hm} /> <span className="muted" style={{ fontWeight: 400 }}>{hm?.name}</span>
           </div>
           <TipRow k="Price" v={fmtPx(hd, ha.p)} />
-          <TipRow k="1h" v={<Delta c={chg(hd, ha.c1h)} />} />
-          <TipRow k="5m" v={<Delta c={chg(hd, ha.c5m, "5m")} />} />
-          <TipRow k="Volume 1h" v={fmtVal(d, ha.v)} />
-          <TipRow k="Swaps 1h" v={fmtInt(ha.n)} />
+          {movesOf(ha.id, hd, assets, win).map(({ p, c }) => (
+            <TipRow key={p.key} k={p.short} v={<Delta c={c} />} />
+          ))}
+          <TipRow k={`Volume ${per.short}`} v={fmtVal(d, ha.v)} />
+          <TipRow k={`Swaps ${per.short}`} v={fmtInt(ha.n)} />
           <TipRow k="Bought / sold" v={`${fmtVal(d, ha.b)} / ${fmtVal(d, ha.s)}`} />
           <TipRow k="Watched by" v={`👁 ${fmtInt(social?.watchers[hover.id] ?? 0)}`} />
           <TipRow k="Likes" v={`♥ ${fmtInt(social?.likes[hover.id] ?? 0)}`} />
@@ -666,14 +740,52 @@ function cardStyle(c: { x: number; y: number; r: number }, size: { w: number; h:
   return { left: x, top, width: CARD_W };
 }
 
-/** A bubble's card: price, the hour's line, the numbers, and the way to its page. */
-function PondCard({ id, style, onClose }: { id: number; style: React.CSSProperties; onClose: () => void }) {
-  const a = useLive((s) => s.assets[id]);
-  const m = useLive((s) => s.meta[id]);
+/** The period's closes for a card's line, in the currency: the hour from the
+ * feed (a minute apart), the day (5 minutes) and the week (an hour) from the
+ * stored candles, asked when the card opens. */
+function useCardLine(id: number, period: Period, dd: Denom, spark: (number | null)[] | null): (number | null)[] | null {
+  const [got, setGot] = useState<{ key: string; v: number[] } | null>(null);
+  const unit = dd.key === "USD" || dd.id == null ? "usd" : dd.id === ALGO ? "algo" : String(dd.id);
+  const key = `${id}|${period}|${unit}`;
+  useEffect(() => {
+    if (period === "1h") return;
+    const [iv, step, span] = period === "24h" ? (["5m", 300, 86400] as const) : (["1h", 3600, 7 * 86400] as const);
+    const start = Math.floor((Date.now() / 1000 - span) / step) * step;
+    const ctl = new AbortController();
+    fetch(`${API_URL}/v1/assets/${id}/candles?interval=${iv}&start=${start}&denom=${unit}`, { signal: ctl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { candles?: Candle[] } | null) => j?.candles && setGot({ key, v: j.candles.map((c) => c.c) }))
+      .catch(() => {});
+    return () => ctl.abort();
+  }, [id, period, unit, key]);
+  if (period === "1h") return spark ? sparkIn(dd, spark) : null;
+  return got?.key === key ? got.v : null;
+}
+
+/** A bubble's card: price, its changes, the period's line and numbers, and the way to its page. */
+function PondCard({
+  item: a,
+  period,
+  moves,
+  meta: m,
+  spark,
+  style,
+  onClose,
+}: {
+  item: Item;
+  period: Period;
+  moves: { p: (typeof PERIODS)[number]; c: number | null }[];
+  meta: Meta | undefined;
+  spark: (number | null)[] | null;
+  style: React.CSSProperties;
+  onClose: () => void;
+}) {
+  const id = a.id;
   const focus = usePrefs().focus;
   const d = useDenom();
-  if (!a) return null;
   const dd = id === d.id ? USD : d;
+  const per = periodOf(period);
+  const line = useCardLine(id, period, dd, spark);
   const tot = a.b + a.s || 1;
   return (
     <div className="pond-card" style={style} role="dialog" aria-label={`${tickerOf(m, id)}: the coin's card`}>
@@ -692,18 +804,21 @@ function PondCard({ id, style, onClose }: { id: number; style: React.CSSProperti
       <div className="pc-price">
         <span className="num">{fmtPx(dd, a.p)}</span>
         <span className="pc-chg">
-          <Delta c={chg(dd, a.c5m, "5m")} /> <span className="faint">5m</span>
-          <Delta c={chg(dd, a.c1h)} /> <span className="faint">1h</span>
+          {moves.map(({ p, c }) => (
+            <span key={p.key}>
+              <Delta c={c} /> <span className="faint">{p.short}</span>
+            </span>
+          ))}
         </span>
       </div>
       <div className="pc-spark">
-        <Sparkline values={sparkIn(dd, a.spark)} width={CARD_W - 30} height={60} />
-        <span className="faint">last hour</span>
+        <Sparkline values={line ?? []} width={CARD_W - 30} height={60} />
+        <span className="faint">{per.text}</span>
       </div>
       <div className="pc-kv">
-        <span className="muted">Volume 1h</span>
+        <span className="muted">Volume {per.short}</span>
         <b className="num">{fmtVal(d, a.v)}</b>
-        <span className="muted">Swaps 1h</span>
+        <span className="muted">Swaps {per.short}</span>
         <b className="num">{fmtInt(a.n)}</b>
         <span className="muted">Buys / sells</span>
         <span className="bs" title={`bought ${fmtVal(d, a.b)} · sold ${fmtVal(d, a.s)}`}>

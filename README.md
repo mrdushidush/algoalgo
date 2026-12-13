@@ -16,7 +16,7 @@ A live page: every Tinyman (V2 and V1.1) and Pact swap as it lands, block by blo
 
 - **The heartbeat**: Algorand's blocks drawn as an ECG trace. Each block is a beat, taller when the block has more DEX volume, and trades blip the line as they land (buys up, sells down). Beside the trace: blocks a minute, block time, transactions a second, and the newest blocks rolling in.
 - **The ticker band**: ALGO and the 50 most traded assets of the last hour, with logo, price and 1h change. It's re-ranked once a minute, prices flash as they move, hovering pauses it and a click follows the asset.
-- **The pond**: each asset traded in the last hour is a bubble. Its size is volume and its color is the price change. Trades pulse it; sharks and whales shove the neighbours.
+- **The pond**: each asset traded in the last hour, 24 hours or week (1H, 24H, 1W) is a bubble. Its size is its volume over the period and its color the price change. The hour comes from the live feed, the day and the week from the stored candles (`/v1/assets/window`). Trades pulse it; sharks and whales shove the neighbours.
 - **The tape**: trades slide in as each block spills out. Routes and splits are shown as one trade, arbitrage cycles are marked ⚡, and repeats collapse into `×N`.
 - **Between the swaps** (most blocks have none): transfers worth $2.5k+, every Folks Finance liquidation, and xALGO stakes and unstakes run in the same tape, in chain order. After two blocks that showed nothing, the next quiet block shows its biggest transfer from $1k. The **Transfers & more** switch hides them.
 - **Hot list**: the pond as a table, re-sorting live.
@@ -25,7 +25,7 @@ A live page: every Tinyman (V2 and V1.1) and Pact swap as it lands, block by blo
 - **Block strip, tiles and toasts** (whales, liquidations, huge transfers), plus optional sound.
 - A **Hide bots** switch: most of the flow is bots.
 - **Who's who**: an address with a name shows it instead of `ABCD…WXYZ`, in the tape, the coin page's trades, the toasts and the supporters list (`adx/market/names.py`, `web/src/components/Addr.tsx`). Four kinds, each styled its own way, the full address and the name's origin on hover: our curated labels (✓, each citing a public source, in `adx/market/labels.json`: nothing is guessed), accounts our code knows (Folks Finance's apps and reserve, xALGO staking, Tinyman's and Pact's apps, our donation address), DEX pools ("Tinyman ALGO/USDC pool"), and NFD names (`alice.algo`, only for addresses the NFD's owner verified; marked self-registered). NFD names are looked up on the server in the background (NFDomains' public API, 20 addresses a request, one request every 2 s at most, kept a day) and reach open pages as they come in.
-- **Prices in USD, ALGO, FOLKS, BTC, ETH or SOL**, switchable like on an exchange. Everything converts: prices, values, 1h/5m changes, sparklines and the pond's colors. BTC is goBTC, ETH goETH, SOL Wrapped SOL, all priced from our own pools; the server takes their closes every block so there's always a rate (`DENOM_ASSETS` in `adx/market/live.py`, `web/src/lib/denom.ts`).
+- **Prices in USD, ALGO, FOLKS, BTC, ETH or SOL**, switchable like on an exchange. Everything converts: prices, values, 1h/5m changes, sparklines and the pond's colors (over the hour, day or week). BTC is goBTC, ETH goETH, SOL Wrapped SOL, all priced from our own pools; the server takes their closes every block so there's always a rate (`DENOM_ASSETS` in `adx/market/live.py`, `web/src/lib/denom.ts`).
 - **People**: how many are watching live, and per coin who's watching it now, how many ever watched it (👁) and likes (♥, one per visitor). Clicking a coin follows it and opens a bar with its price, its hour, its watchers and a like button. Anonymous by design: the page makes a random id once (localStorage), the server keeps only a hash of it, and never IPs, cookies or names (`adx/social.py`).
 - **Support**: a donation panel (QR code any Algorand wallet scans, with the amount filled in), the tally and recent supporters. Donations are read from the chain like everything else: each one runs in the tape and gets a toast with confetti in the block it lands in. Only ALGO and listed assets count. Shown only when `ADX_DONATION_ADDRESS` is set (and, in a production build, equals `NEXT_PUBLIC_DONATION_ADDRESS`: deploy/README.md).
 - **Unverified assets**: one that isn't on Tinyman's list shows its id after its ticker (`USDC #4242`) and an "unverified" mark. It stays out of the ticker band and the alerts, and its name is cleaned of control, bidi and zero-width characters.
@@ -40,7 +40,8 @@ algod (Nodely, blocks with apply data)
                  chain events: transfers, Folks liquidations, xALGO mint/burn (events.py)
   -> adx.market  pools from the swaps' own deltas, prices, trades, last-hour stats
   -> adx.api     FastAPI: /v1/health, /v1/live/snapshot, WS /v1/live (people: adx.social),
-                 /v1/assets/{id}/candles, /v1/social/stats; /api/*: Vestige's v4 (compat.py)
+                 /v1/assets/{id}/candles, /v1/assets/window, /v1/social/stats;
+                 /api/*: Vestige's v4 (compat.py)
   -> web/        Next.js page
 ```
 

@@ -13,7 +13,7 @@ export type Prefs = {
   events: boolean; // transfers, liquidations and stakes in the tape
   denom: DenomKey; // what prices and values are shown in
   pondSize: "vol" | "move"; // bubble area: volume, or the size of the move
-  pondPeriod: "5m" | "1h"; // the move that colors (and may size) the bubbles
+  pondPeriod: "1h" | "24h" | "1w"; // the period whose volume and move size and color the bubbles
   pondCount: number; // how many bubbles
   chartKind: ChartKind; // a coin page's chart
   chartLog: boolean; // its price axis on a log scale

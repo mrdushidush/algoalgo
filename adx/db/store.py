@@ -544,9 +544,10 @@ class Store:
     async def window_stats(self, now: int) -> dict[int, dict]:
         """Per asset that traded in the last week: swaps and volume (USD,
         ALGO) over the last hour, day and week (whole buckets: 5 minutes
-        for the hour and the day, an hour for the week), and its closes
-        (USD, ALGO) an hour, a day and a week before `now`: the close of the
-        last bucket that ended by then, looking back as far again."""
+        for the hour and the day, an hour for the week), what was bought and
+        sold of it (USD) over the day and the week, and its closes (USD,
+        ALGO) an hour, a day and a week before `now`: the close of the last
+        bucket that ended by then, looking back as far again."""
         hour, day, week = 3600, 86400, 7 * 86400
         out: dict[int, dict] = {}
 
@@ -554,7 +555,8 @@ class Store:
             r = out.get(a)
             if r is None:
                 r = out[a] = {"n1h": 0, "v1h": 0.0, "va1h": 0.0, "n1d": 0, "v1d": 0.0,
-                              "va1d": 0.0, "n7d": 0, "v7d": 0.0, "va7d": 0.0}
+                              "va1d": 0.0, "b1d": 0.0, "s1d": 0.0, "n7d": 0, "v7d": 0.0,
+                              "va7d": 0.0, "b7d": 0.0, "s7d": 0.0}
             return r
 
         def put(r, keys) -> None:
@@ -566,14 +568,16 @@ class Store:
                        sum(swaps) FILTER (WHERE bucket >= $2) AS n1h,
                        sum(vol) FILTER (WHERE bucket >= $2) AS v1h,
                        sum(vol_algo) FILTER (WHERE bucket >= $2) AS va1h,
-                       sum(swaps) AS n1d, sum(vol) AS v1d, sum(vol_algo) AS va1d
+                       sum(swaps) AS n1d, sum(vol) AS v1d, sum(vol_algo) AS va1d,
+                       sum(buy) AS b1d, sum(sell) AS s1d
                    FROM candles_5m WHERE bucket >= $1 GROUP BY asset""",
                 _dt(now - day), _dt(now - hour)):
-            put(r, ("n1h", "v1h", "va1h", "n1d", "v1d", "va1d"))
+            put(r, ("n1h", "v1h", "va1h", "n1d", "v1d", "va1d", "b1d", "s1d"))
         for r in await self.read(
-                """SELECT asset, sum(swaps) AS n7d, sum(vol) AS v7d, sum(vol_algo) AS va7d
+                """SELECT asset, sum(swaps) AS n7d, sum(vol) AS v7d, sum(vol_algo) AS va7d,
+                          sum(buy) AS b7d, sum(sell) AS s7d
                    FROM candles_1h WHERE bucket >= $1 GROUP BY asset""", _dt(now - week)):
-            put(r, ("n7d", "v7d", "va7d"))
+            put(r, ("n7d", "v7d", "va7d", "b7d", "s7d"))
         for key, view, step, ago in (("1h", "candles_5m", 300, hour),
                                      ("1d", "candles_1h", hour, day),
                                      ("7d", "candles_1h", hour, week)):

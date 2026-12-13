@@ -336,6 +336,37 @@ async def test_cors_for_any_page_and_501_for_the_rest_of_v4():
 
 # -- the parts ---------------------------------------------------------------
 
+async def test_the_pond_gets_the_day_and_the_week_from_one_cached_answer():
+    ing = market()
+    calls = []
+
+    class Store(FakeStore):
+        async def window_stats(self, now):
+            calls.append(now)
+            out = await super().window_stats(now)
+            out[X].update({"b1d": 6.0, "s1d": 4.0, "b7d": 10.0, "s7d": 8.0})
+            out[ALGO] = {"p1d": (0.25, 1.0), "p7d": (0.1, 1.0)}
+            out[USDC] = {"n1d": 3, "v1d": 99.0, "n7d": 3, "v7d": 99.0, "p1d": (1.0, 5.0)}
+            out[Y] = {"n7d": 1, "v7d": 1.0, "p7d": (0.3, 1.5)}
+            return out
+
+    ing.store = Store()
+    async with client(ing) as c:
+        r = await c.get("/v1/assets/window")
+        again = await c.get("/v1/assets/window")
+    assert r.status_code == 200 and again.text == r.text and len(calls) == 1
+    j = r.json()
+    # Most volume over the week first; a stablecoin never; ALGO always, to convert by.
+    assert [a["id"] for a in j["assets"]] == [X, Y, ALGO]
+    x, y, algo = j["assets"]
+    assert (x["p"], x["pa"], x["d"]) == (0.4, 2.0, 2000.0)
+    assert x["day"] == {"then": 0.4, "n": 5, "v": 10.0, "b": 6.0, "s": 4.0}
+    assert x["week"] == {"then": 0.2, "n": 9, "v": 18.0, "b": 10.0, "s": 8.0}
+    assert y["day"] == {"then": None, "n": 0, "v": 0.0, "b": 0.0, "s": 0.0}
+    assert (algo["p"], algo["d"], algo["day"]["then"]) == (0.2, None, 0.25)
+    assert {X, Y} <= {int(k) for k in j["meta"]} and j["meta"][str(X)]["ticker"] == "XX"
+
+
 def test_a_thin_pool_cant_price_a_deep_one_into_tvl():
     from adx.api.compat import pool_value_algo
 
@@ -536,6 +567,8 @@ async def test_the_database_reads_behind_the_api(store, tmp_path):
     assert rows and rows[-1]["units"] > 0 and rows[-1]["lockup"] > 0
     stats = await store.window_stats(t1 + 60)
     assert stats[asset]["n1h"] > 0 and stats[asset]["v1d"] > 0
+    assert all(stats[asset][k] >= 0 for k in ("b1d", "s1d", "b7d", "s7d"))
+    assert stats[asset]["b7d"] + stats[asset]["s7d"] <= stats[asset]["v7d"] + 1e-9
 
     # Swaps, paged by offset (newest first) and by value.
     first = await store.swaps_page(limit=3)

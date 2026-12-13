@@ -39,6 +39,7 @@ from adx.db.store import CANDLES, Busy, Store
 from adx.decode.swap import PROTOCOL_NAMES
 from adx.ingest import Ingest
 from adx.market.enrich import Enricher
+from adx.market.live import window_view
 from adx.market.pairs import read_pair
 from adx.social import Abuse, PgSocialStore, Social, SqliteSocialStore
 
@@ -194,6 +195,8 @@ def create_app(settings: Settings) -> FastAPI:
     candle_cache = TTLCache(5.0, max_bytes=16 << 20)   # candles move once a block (~3 s)
     stats_cache = TTLCache(60.0, 16)
     swaps_cache = TTLCache(3.0, max_bytes=8 << 20)     # a coin page asks again every ~15 s
+    window_cache = TTLCache(60.0, 1)                   # one for everyone, a minute old at most
+    window_lock = asyncio.Lock()
     proxies = [ipaddress.ip_network(n, strict=False) for n in settings.trusted_proxies]
 
     def client_ip(conn: HTTPConnection) -> str:
@@ -345,6 +348,31 @@ def create_app(settings: Settings) -> FastAPI:
         names = ing.names.of({r["trader"] for r in out_rows})
         out = _json({"asset": asset_id, "swaps": out_rows, "meta": meta, "names": names})
         swaps_cache.put(key, out)
+        return out
+
+    @app.get("/v1/assets/window")
+    async def asset_window():
+        """The pond's 24h and 1w: the assets with the most volume over the
+        last day and week, their closes then and their swaps, volume, buys
+        and sells (adx.market.live.window_view). Built at most once a minute,
+        one request at a time."""
+        ing: Ingest = app.state.ingest
+        if ing.store is None:
+            raise HTTPException(503, "the day and the week need the database")
+        out = window_cache.get(0)
+        if out is not None:
+            return out
+        async with window_lock:
+            out = window_cache.get(0)
+            if out is None:
+                now = int(time.time())
+                try:
+                    stats = await ing.store.window_stats(now)
+                except Busy:
+                    raise HTTPException(503, "busy: try again shortly",
+                                        {"Retry-After": "5"}) from None
+                out = _json(window_view(stats, ing.prices, ing.assets, now))
+                window_cache.put(0, out)
         return out
 
     @app.get("/v1/social/stats")

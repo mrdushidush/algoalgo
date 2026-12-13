@@ -71,6 +71,48 @@ def swap_usd(prices: Prices, s: Swap) -> float | None:
     return prices.value_usd(((s.asset_in, s.amount_in), (s.asset_out, s.amount_out)))
 
 
+# The pond's longer periods (web Pond.tsx: 24h and 1w) come from stored
+# candles, not from this module's hour: the assets with the most volume over
+# the day and over the week, ALGO and the denominations always in (the page
+# converts every change by theirs).
+WINDOW_TOP = 150
+
+
+def _sig(x: float | None) -> float | None:
+    return None if x is None or not math.isfinite(x) else float(f"{x:.6g}")
+
+
+def window_view(stats: dict[int, dict], prices: Prices, assets: AssetBook, now: int) -> dict:
+    """Store.window_stats as the page reads it: per asset, its price and
+    pricing pool's depth now, and over the last day and week its USD close
+    before then, its swaps, volume, buys and sells (USD)."""
+    def top(key: str) -> list[int]:
+        ids = [a for a, st in stats.items() if st.get(key, 0) > 0 and a not in USD_STABLES]
+        return sorted(ids, key=lambda a: -stats[a][key])[:WINDOW_TOP]
+
+    keep = set(top("v1d")) | set(top("v7d")) | (({ALGO} | DENOM_ASSETS) & stats.keys())
+    rows = []
+    for a in sorted(keep, key=lambda a: (-stats[a].get("v7d", 0.0), a)):
+        st = stats[a]
+        pr = prices.price(a)
+        row = {
+            "id": a,
+            "p": _sig(pr.usd) if pr else None,
+            "pa": _sig(pr.algo) if pr else None,
+            "d": round(pr.depth_algo, 1) if pr and math.isfinite(pr.depth_algo) else None,
+        }
+        for name, k in (("day", "1d"), ("week", "7d")):
+            then = st.get(f"p{k}")
+            row[name] = {
+                "then": _sig(then[0]) if then else None,
+                "n": int(st.get(f"n{k}", 0)),
+                **{f: round(st.get(f"{f}{k}", 0.0), 2) for f in ("v", "b", "s")},
+            }
+        rows.append(row)
+    meta = {a: m.public() for a in sorted(keep) if (m := assets.get(a)) is not None}
+    return {"ts": now, "assets": rows, "meta": meta}
+
+
 @dataclass
 class Bucket:
     n: int = 0
