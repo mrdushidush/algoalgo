@@ -43,7 +43,8 @@ function sortRows(list: AssetSum[], k: SortKey, d: Denom, fans: (id: number) => 
   return out;
 }
 
-function PriceCell({ p, d }: { p: number | null; d: Denom }) {
+/** A price whose background flashes up or down as it moves. */
+export function PriceCell({ p, d }: { p: number | null; d: Denom }) {
   const prev = useRef(p);
   const [flash, setFlash] = useState("");
   useEffect(() => {

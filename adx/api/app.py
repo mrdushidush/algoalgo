@@ -11,6 +11,10 @@ ADX_COMPAT_PREFIX (/api) a drop-in for Vestige's v4 API (adx.api.compat).
                                      watches and likes (adx.social)
     GET  /v1/assets/{id}/swaps       its latest swaps, with assets' and traders' names
     GET  /v1/assets/{id}/candles     OHLC + volume, in USD or ALGO (needs the database)
+    GET  /v1/assets/window           the pond's day and week (needs the database)
+    GET  /v1/assets/table            every asset in a known pool: prices, changes, volume,
+                                     TVL, market cap, FDV (the table page)
+    GET  /v1/assets/sparks           the table's week lines (needs the database)
     GET  /v1/social/stats            people here now, visitors and humans a day,
                                      most watched and liked, donations
 """
@@ -30,7 +34,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from starlette.requests import HTTPConnection
 
-from adx.api.compat import compat_router
+from adx.api.compat import (SPARK_STEP, Compat, compat_router, spark_grid, spark_view,
+                            table_view)
 from adx.api.gate import ClientGate, SnapshotCache, TokenBuckets, TTLCache, ip_key
 from adx.api.wsguard import GuardedWebSocket
 from adx.chain.algod import Algod, Usage
@@ -197,6 +202,9 @@ def create_app(settings: Settings) -> FastAPI:
     swaps_cache = TTLCache(3.0, max_bytes=8 << 20)     # a coin page asks again every ~15 s
     window_cache = TTLCache(60.0, 1)                   # one for everyone, a minute old at most
     window_lock = asyncio.Lock()
+    table_out: dict = {"builds": -1, "response": None}  # the last table's, per build
+    spark_cache = TTLCache(300.0, 1)                   # a week of 4-hour closes: 5 minutes
+    spark_lock = asyncio.Lock()
     proxies = [ipaddress.ip_network(n, strict=False) for n in settings.trusted_proxies]
 
     def client_ip(conn: HTTPConnection) -> str:
@@ -245,8 +253,12 @@ def create_app(settings: Settings) -> FastAPI:
             del response.headers["access-control-allow-credentials"]
         return response
 
+    # The asset table, shared by the compatible API and the page's own.
+    table_state = Compat()
+    table_state.algo_money = lambda: (app.state.enricher.algo_money
+                                      if getattr(app.state, "enricher", None) else None)
     if compat:
-        app.include_router(compat_router(), prefix=settings.compat_prefix)
+        app.include_router(compat_router(table_state), prefix=settings.compat_prefix)
 
     @app.get("/v1/health")
     async def public_health():
@@ -373,6 +385,49 @@ def create_app(settings: Settings) -> FastAPI:
                                         {"Retry-After": "5"}) from None
                 out = _json(window_view(stats, ing.prices, ing.assets, now))
                 window_cache.put(0, out)
+        return out
+
+    @app.get("/v1/assets/table")
+    async def asset_table():
+        """Every asset in a known pool, for the page's table, in USD: price
+        now and then (an hour, a day, a week ago), volume and swaps over
+        those, TVL, market cap, FDV, supply, rank by TVL
+        (adx.api.compat.table_view). The compatible API's table, so built
+        at most once a minute."""
+        ing: Ingest = app.state.ingest
+        try:
+            rows = await table_state.assets(ing)
+        except Busy:
+            raise HTTPException(503, "busy: try again shortly", {"Retry-After": "5"}) from None
+        if table_out["builds"] != table_state.builds or table_out["response"] is None:
+            table_out["response"] = _json(table_view(rows, ing.prices.algo_usd, ing.assets,
+                                                     int(time.time())))
+            table_out["builds"] = table_state.builds
+        return table_out["response"]
+
+    @app.get("/v1/assets/sparks")
+    async def asset_sparks():
+        """The table's week lines: each asset that traded in the last week,
+        its USD close every 4 hours (adx.api.compat.spark_view). Built at
+        most once every 5 minutes, one request at a time."""
+        ing: Ingest = app.state.ingest
+        if ing.store is None:
+            raise HTTPException(503, "the week needs the database")
+        out = spark_cache.get(0)
+        if out is not None:
+            return out
+        async with spark_lock:
+            out = spark_cache.get(0)
+            if out is None:
+                now = int(time.time())
+                try:
+                    rows = await table_state.assets(ing)
+                    points = await ing.store.sparks(spark_grid(now), SPARK_STEP)
+                except Busy:
+                    raise HTTPException(503, "busy: try again shortly",
+                                        {"Retry-After": "5"}) from None
+                out = _json(spark_view(points, rows, now))
+                spark_cache.put(0, out)
         return out
 
     @app.get("/v1/social/stats")

@@ -1,5 +1,6 @@
 "use client";
 
+import { AssetTable } from "@/components/AssetTable";
 import { BlockStrip } from "@/components/BlockStrip";
 import { Boundary } from "@/components/Boundary";
 import { FocusBar } from "@/components/FocusBar";
@@ -38,6 +39,9 @@ export default function Home() {
           <Tape />
         </Boundary>
       </div>
+      <Boundary name="asset table">
+        <AssetTable />
+      </Boundary>
     </Shell>
   );
 }

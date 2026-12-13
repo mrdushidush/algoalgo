@@ -588,15 +588,31 @@ class Store:
                 row(r["asset"])[f"p{key}"] = (r["close"], r["close_algo"])
         return out
 
+    async def sparks(self, start: int, step: int) -> dict[int, list[tuple[int, float]]]:
+        """Per asset that traded since `start`: [(bucket start, USD close at
+        its end)] for each `step`-second bucket it traded in (hourly
+        candles, buckets aligned to the epoch), oldest first."""
+        out: dict[int, list[tuple[int, float]]] = {}
+        for r in await self.read(
+                """SELECT asset, time_bucket($2::interval, bucket) AS b, last(close, bucket) AS c
+                   FROM candles_1h WHERE bucket >= $1 GROUP BY asset, b ORDER BY asset, b""",
+                _dt(start), timedelta(seconds=step)):
+            if r["c"] is not None:
+                out.setdefault(r["asset"], []).append((int(r["b"].timestamp()), float(r["c"])))
+        return out
+
     async def asset_extras(self, ids: Sequence[int] | None = None) -> dict[int, dict]:
         """What the compatible API serves beyond the page's metadata (see
-        adx.market.enrich): role addresses, creation, supply, url."""
+        adx.market.enrich): role addresses, creation, supply, url, and what
+        the reserve holds (None until read)."""
         q = """SELECT id, total, url, creator, role_manager AS manager, role_reserve AS reserve,
                       role_freeze AS freeze, role_clawback AS clawback, roles_read,
-                      created_round, created_ts, updated FROM assets"""
+                      created_round, created_ts, updated, reserve_amount FROM assets"""
         rows = await (self.read(q + " WHERE id = ANY($1::bigint[])", list(ids))
                       if ids is not None else self.read(q))
         return {r["id"]: {**dict(r), "total": int(r["total"]),
+                          "reserve_amount": (None if r["reserve_amount"] is None
+                                             else int(r["reserve_amount"])),
                           "created_ts": _epoch(r["created_ts"]), "updated": _epoch(r["updated"])}
                 for r in rows}
 
@@ -710,6 +726,27 @@ class Store:
             await self._pool.execute(
                 "UPDATE assets SET created_round = $2, created_ts = $3 WHERE id = $1",
                 asset, created_round, _dt(created_ts) if created_ts is not None else None)
+
+    async def assets_needing_reserve(self, limit: int, stale_after: int, now: int,
+                                     skip: Sequence[int] = ()) -> list[tuple[int, str]]:
+        """[(asset, its reserve address)]: assets in a stored pool whose
+        reserve is set and whose holding was never read, or was read more
+        than `stale_after` seconds ago (oldest first); none in `skip`."""
+        rows = await self._pool.fetch(
+            """SELECT a.id, a.role_reserve FROM assets a
+               WHERE a.roles_read AND a.role_reserve IS NOT NULL
+                 AND (a.reserve_ts IS NULL OR a.reserve_ts < $2)
+                 AND a.id <> ALL($3::bigint[])
+                 AND EXISTS (SELECT 1 FROM pools p WHERE p.asset_1 = a.id OR p.asset_2 = a.id)
+               ORDER BY a.reserve_ts NULLS FIRST, a.id
+               LIMIT $1""", limit, _dt(now - stale_after), list(skip))
+        return [(r["id"], r["role_reserve"]) for r in rows]
+
+    async def set_reserve_amount(self, asset: int, amount: int, now: int) -> None:
+        """What an asset's reserve address held of it at `now`."""
+        await self._pool.execute(
+            "UPDATE assets SET reserve_amount = $2, reserve_ts = $3 WHERE id = $1",
+            asset, _num(amount), _dt(now))
 
     async def pools_needing_info(self, limit: int, stale_after: int, now: int,
                                  skip: Sequence[str] = ()) -> list[tuple[Pool, int | None]]:

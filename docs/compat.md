@@ -68,10 +68,13 @@ aggregator), `/usage`, `/protocols/volume` and `/assets/{id}/composition`.
 - **TVL** can't be inflated by a pool's own prices. A pool with ALGO or USDC on a side is worth
   twice that side. Any other pool is worth twice its smaller side, capped at twice the depth behind
   either asset's price. An asset's TVL is the value of the pools it is in.
-- **Assets:** `rank` orders by TVL. `circulating_supply` and `market_cap` are 0, meaning unknown:
-  the reserve's holding isn't netted out of the total supply yet, and the total alone gives absurd
-  caps (USDC's total is 18.4 trillion). `fully_diluted_market_cap` is price × total supply, as
-  Vestige's. A price stands on the asset's deepest pool, and a pool against another token counts
+- **Assets:** `rank` orders by TVL. `circulating_supply` is the total supply less what the
+  asset's reserve address holds (read once a day; the whole total when no reserve is set). ALGO's
+  is the ledger's ALGO in accounts. `market_cap` is price × circulating supply, but 0 when that
+  is over 1,000 times the asset's TVL: there the supply sits in a contract or is a minting
+  ceiling, and no one could sell it at that price. Both are 0 (unknown) until the reserve is read.
+  `fully_diluted_market_cap` is price × total supply, as Vestige's, uncapped (USDC's total is 18.4
+  trillion). A price stands on the asset's deepest pool, and a pool against another token counts
   as no deeper than that token's own price. `labels` are empty and views are 0;
   `include_labels` matches nothing. `/assets` leaves out an asset until its role addresses are read,
   which takes a few minutes for a newly seen asset: an unread role would look like "none".

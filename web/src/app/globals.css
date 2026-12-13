@@ -1102,6 +1102,30 @@ h1.heart-title { margin: 0; font-size: 14px; }
 .mk-side .asset .name { max-width: 120px; }
 .mk-side .mk-dex { display: none; }
 
+/* ---------- every asset (components/AssetTable.tsx) ---------- */
+.hot.asa { order: initial; }
+.asa .card-title { align-items: center; flex-wrap: wrap; }
+.asa-h1 { display: inline; font-size: 16px; font-weight: 650; margin: 0; }
+.asa-ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.asa-ctl .chip[aria-pressed="true"] { background: var(--surface-2); border-color: var(--accent); }
+.asa th { padding: 0; }
+.asa-sort {
+  all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 4px; width: 100%;
+  justify-content: flex-end; padding: 6px 10px; cursor: pointer; font: inherit; color: inherit;
+}
+.asa th:nth-child(2) .asa-sort { justify-content: flex-start; }
+.asa-sort:hover { color: var(--ink); }
+.asa-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+.asa th[aria-sort] { color: var(--ink); }
+.asa-arrow { font-size: 9px; color: var(--accent-ink); }
+.asa .asset a { color: inherit; }
+.asa-tk { display: inline-flex; align-items: center; }
+.asa .asset a:hover { text-decoration: underline; }
+.asa-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px 12px; font-size: 12px; }
+.asa-acts { display: flex; gap: 8px; }
+.asa-link { all: unset; cursor: pointer; color: var(--accent-ink); }
+.asa-link:hover { text-decoration: underline; }
+
 /* ---------- narrow screens ---------- */
 @media (max-width: 1100px) {
   /* One column: the tape right under the pond, the table after it. */
@@ -1161,6 +1185,14 @@ h1.heart-title { margin: 0; font-size: 14px; }
   .trade .what { gap: 4px; }
   .trade .what .side { font-size: 10px; }
   .hot td, .hot th { padding: 7px 6px; }
+  .hot.asa th { padding: 0; }
+  .asa-sort { padding: 7px 6px; }
+  .asa .mk-filter { flex: 1 1 100%; order: 3; }
+  /* The asset: its ticker cut short, the unverified tag under it. */
+  .asa .asset { gap: 6px; }
+  .asa-tk { flex-direction: column; align-items: flex-start; gap: 1px; }
+  .asa-tk a { max-width: 76px; overflow: hidden; text-overflow: ellipsis; }
+  .asa-tk .tag.unverified { margin-left: 0; font-size: 9px; }
   .hot .asset .name { display: none; }
   .trade { grid-template-columns: 44px 1fr auto; padding: 7px 10px 7px 8px; }
   .focusbar { gap: 10px 14px; }

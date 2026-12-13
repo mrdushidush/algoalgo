@@ -4,6 +4,10 @@ from the chain once and kept in the database (adx.api.compat reads it):
 - each asset's role addresses (manager, reserve, freeze, clawback) and its
   creation: one indexer lookup (`created-at-round`), then that round's
   block time, from our own blocks or a header read;
+- what each asset's reserve address holds of it, read again a day later:
+  circulating supply is the total less that (the supply an issuer hasn't
+  handed out stays with its reserve); and ALGO's own, the ledger's money
+  in accounts, every hour;
 - each pool's LP token, LP supply and swap fee: one read of the pool's own
   state (Tinyman: the pool account's local state in its validator app;
   Pact and STAMM: the pool app's globals), and its LP token's creation, as
@@ -40,8 +44,11 @@ TINYMAN_V1_FEE_PPM = 3000
 # fixed in the contract, not kept in state. Tier "p" (first generation only)
 # takes no fee beyond its 1-unit floor.
 STAMM_TIER_FEE_PPM = {"0": 300, "1": 1000, "2": 3000, "3": 10_000, "4": 30_000, "p": 0}
-# Every pool's state is read again a day after its last read.
+# Every pool's state, and every reserve's holding, is read again a day
+# after its last read.
 STALE_AFTER = 86_400
+# ALGO in accounts is read again after this many seconds.
+MONEY_EVERY = 3600
 # After a failed read, an asset or pool waits this long before the next try.
 RETRY_AFTER = 3600
 # Reserves read from a pool's state replace the book's only if the pool
@@ -145,8 +152,13 @@ class Enricher:
         # The live follower (adx.ingest.Ingest: .pools, .round, .live), whose
         # book takes reserves read here. None: they're not applied.
         self.follower = follower
-        self.done = {"assets": 0, "pools": 0, "reserves": 0, "failed": 0}
+        self.done = {"assets": 0, "holdings": 0, "pools": 0, "reserves": 0, "failed": 0}
         self._failed: dict[int | str, float] = {}   # asset id or pool address -> when
+        self._failed_holdings: dict[int, float] = {}
+        # The ledger's ALGO in accounts (microALGO), and when it was read
+        # (monotonic); None until then.
+        self.algo_money: int | None = None
+        self._money_at = -MONEY_EVERY
 
     def stats(self) -> dict:
         return {**self.done, "algod": self.algod.usage.public(),
@@ -208,16 +220,26 @@ class Enricher:
         return self.follower is not None and not self.follower.live
 
     async def step(self) -> int:
-        """One batch of assets, else one of pools: how many were tried."""
+        """ALGO's money if due, then one batch of assets, else one of
+        reserve holdings, else one of pools: how many were tried."""
         now = time.time()
+        await self.money()
         self._failed = {k: t for k, t in self._failed.items() if now - t < RETRY_AFTER}
+        self._failed_holdings = {k: t for k, t in self._failed_holdings.items()
+                                 if now - t < RETRY_AFTER}
         skip = list(self._failed)
         assets = await self.store.assets_needing_info(
             self.batch, [k for k in skip if isinstance(k, int)])
         for aid, roles_read, created_round in assets:
             await self.asset(aid, roles_read, created_round)
-        if assets or self.waiting():
+        if assets:
             return len(assets)
+        holdings = await self.store.assets_needing_reserve(
+            self.batch, STALE_AFTER, int(now), list(self._failed_holdings))
+        for aid, reserve in holdings:
+            await self.holding(aid, reserve)
+        if holdings or self.waiting():
+            return len(holdings)
         pools = await self.store.pools_needing_info(
             self.batch, STALE_AFTER, int(now), [k for k in skip if isinstance(k, str)])
         for p, token_id in pools:
@@ -264,6 +286,33 @@ class Enricher:
             raise
         except Exception as e:
             self._fail(asset_id, f"asset {asset_id}", e)
+
+    async def holding(self, asset_id: int, reserve: str) -> None:
+        """What the asset's reserve address holds of it, now."""
+        try:
+            amount = await self._read(self.algod.asset_holding(reserve, asset_id))
+            await self.store.set_reserve_amount(asset_id, amount, int(time.time()))
+            self.done["holdings"] += 1
+        except BudgetExhausted:
+            raise
+        except Exception as e:
+            self.done["failed"] += 1
+            self._failed_holdings[asset_id] = time.time()
+            log.warning("enrich: reserve of %s: %s", asset_id, e)
+
+    async def money(self) -> None:
+        """The ledger's ALGO in accounts, if the last read is an hour old
+        (a failed read waits as long)."""
+        if time.monotonic() - self._money_at < MONEY_EVERY:
+            return
+        self._money_at = time.monotonic()
+        try:
+            self.algo_money = await self._read(self.algod.money()) or self.algo_money
+        except BudgetExhausted:
+            raise
+        except Exception as e:
+            self.done["failed"] += 1
+            log.warning("enrich: ALGO's supply: %s", e)
 
     async def pool(self, p: Pool, token_id: int | None) -> None:
         now = int(time.time())

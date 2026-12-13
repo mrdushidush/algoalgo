@@ -218,6 +218,18 @@ class Algod:
         r = await self._get(path, params)
         return None if r is None else r.json()
 
+    async def asset_holding(self, address: str, asset_id: int) -> int:
+        """What an account holds of an asset (base units); 0 if it never
+        opted in (algod's 404)."""
+        r = await self.get_json(f"/v2/accounts/{address}/assets/{asset_id}")
+        return int(((r or {}).get("asset-holding") or {}).get("amount") or 0)
+
+    async def money(self) -> int:
+        """The ledger's ALGO in accounts (microALGO): /v2/ledger/supply's
+        total-money."""
+        r = await self.get_json("/v2/ledger/supply")
+        return int((r or {}).get("total-money") or 0)
+
     async def block_ts(self, rnd: int) -> int | None:
         """A round's block time from its header alone (~1 KB)."""
         hdr = await self.get_json(f"/v2/blocks/{rnd}", {"header-only": "true"})

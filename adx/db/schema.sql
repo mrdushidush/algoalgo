@@ -120,6 +120,11 @@ ALTER TABLE assets ADD COLUMN IF NOT EXISTS role_clawback text;
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS roles_read boolean NOT NULL DEFAULT false;
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS created_round bigint;
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS created_ts timestamptz;
+-- What its reserve address holds of it (base units; 0 when not opted in)
+-- and when that was read, by adx.market.enrich: circulating supply is the
+-- total less that. NULL until read.
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS reserve_amount numeric(20, 0);
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS reserve_ts timestamptz;
 
 -- Each asset's price after every block that traded it, and what traded it
 -- there (adx.market.ticks): the source of the candles below. Derived from

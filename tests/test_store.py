@@ -14,10 +14,10 @@ from adx.chain.algod import Usage
 from adx.chain.block import unpack_block
 from adx.db.store import BACKFILL, FOLLOW
 from adx.decode import swaps_in_block
-from adx.decode.swap import PROTOCOL_PACT, PROTOCOL_TINYMAN_V2, Swap
+from adx.decode.swap import PROTOCOL_PACT, PROTOCOL_TINYMAN_V2, STAMM_PROTOCOLS, Swap
 from adx.ingest import Ingest
 from adx.market.assets import ALGO, USDC
-from adx.market.pools import PACT_FACTORIES, Pool
+from adx.market.pools import PACT_FACTORIES, STAMM_FACTORIES, Pool
 from adx.pipeline import BlockData
 
 BLOCKS = Path(__file__).parent / "fixtures" / "blocks"
@@ -38,12 +38,24 @@ def _pact_configs() -> dict[int, bytes]:
     return out
 
 
+def _stamm_pools() -> dict[int, tuple[int, int, int]]:
+    """Each fixture STAMM pool: (its generation's protocol id, aa, ab)."""
+    out = {}
+    for f in BLOCKS.glob("*.msgpack"):
+        for s in swaps_in_block(unpack_block(f.read_bytes())):
+            if s.protocol_id in STAMM_PROTOCOLS:
+                out[s.app_id] = (s.protocol_id, *sorted((s.asset_in, s.asset_out)))
+    return out
+
+
 class FakeAlgod:
     """Fixture blocks, an empty block for any other round, made-up asset
     params, and every "SWAP" app of the fixtures is a Pact constant-product
-    pool its factory made (the older ones are in the legacy list)."""
+    pool its factory made (the older ones are in the legacy list), but the
+    STAMM pools, which their generation's factory made."""
 
     CONFIGS = _pact_configs()
+    STAMM = _stamm_pools()
 
     def __init__(self):
         self.reads = 0
@@ -63,6 +75,11 @@ class FakeAlgod:
 
     async def application(self, app_id: int) -> dict:
         self.reads += 1
+        if app_id in self.STAMM:
+            protocol, aa, ab = self.STAMM[app_id]
+            factory = next(f for f, p in STAMM_FACTORIES.items() if p == protocol)
+            return {"creator": get_application_address(factory),
+                    "global": {"aa": aa, "ab": ab, "xa": 1, "xb": 1}}
         return {"creator": get_application_address(PACT_FACTORIES[0]),
                 "global": {"CONFIG": self.CONFIGS.get(app_id, b""), "A": 1, "B": 1, "LTID": 1}}
 

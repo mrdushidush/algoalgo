@@ -122,13 +122,15 @@ class FakeStore:
                     "p1h": (0.36, 1.8), "p1d": (0.4, 2.0), "p7d": (0.2, 1.0)}}
 
     async def asset_extras(self, ids=None):
+        # X's reserve holds all but a millionth of its supply (10^6 of 10^12 units).
         rows = {X: {"id": X, "total": 10**15, "url": "https://x.example", "creator": addr(9),
-                    "manager": addr(8), "reserve": None, "freeze": None, "clawback": None,
+                    "manager": addr(8), "reserve": addr(7), "freeze": None, "clawback": None,
                     "roles_read": True, "created_round": 5, "created_ts": T0 - 86400,
-                    "updated": T0},
+                    "updated": T0, "reserve_amount": 10**15 - 10**12},
                 Y: {"id": Y, "total": 10**9, "url": "", "creator": addr(9), "manager": None,
                     "reserve": None, "freeze": None, "clawback": None, "roles_read": False,
-                    "created_round": None, "created_ts": None, "updated": T0}}
+                    "created_round": None, "created_ts": None, "updated": T0,
+                    "reserve_amount": None}}
         return {k: v for k, v in rows.items() if ids is None or k in ids}
 
     async def pool_extras(self):
@@ -241,9 +243,11 @@ async def test_the_asset_list_ranks_by_tvl_and_converts_its_values():
             (2.0, 1.8, 2.0, 1.0))
         assert (x["volume1d"], x["swaps1d"], x["swaps7d"]) == (50.0, 5, 9)
         assert x["total_supply"] == 10**9 and x["fully_diluted_market_cap"] == pytest.approx(2e9)
-        # Unknown until the reserve's holding is netted out: 0, not the total.
-        assert (x["circulating_supply"], x["market_cap"]) == (0.0, 0.0)
+        # Outside its reserve: 10^6 units at 2 ALGO, within 1000x its TVL.
+        assert (x["circulating_supply"], x["market_cap"]) == pytest.approx((1e6, 2e6))
         assert x["tvl"] == pytest.approx(4000)    # its pool, both sides, in ALGO
+        # Y's roles weren't read: unknown, 0.
+        assert (rows[Y]["circulating_supply"], rows[Y]["market_cap"]) == (0.0, 0.0)
         assert x["created_at"] == T0 - 86400 and x["labels"] == []
 
         usd = {r["id"]: r for r in (await c.get(
@@ -266,7 +270,7 @@ async def test_assets_are_served_once_their_roles_were_read():
         assert [a["id"] for a in body] == [X, ALGO]
         x = body[0]
         assert (x["manager"], x["reserve"], x["total_supply"], x["decimals"]) == (
-            addr(8), None, 10**15, 6)
+            addr(8), addr(7), 10**15, 6)
 
 
 async def test_candles_open_at_the_last_close_fill_gaps_and_cap_at_5000():
@@ -365,6 +369,54 @@ async def test_the_pond_gets_the_day_and_the_week_from_one_cached_answer():
     assert y["day"] == {"then": None, "n": 0, "v": 0.0, "b": 0.0, "s": 0.0}
     assert (algo["p"], algo["d"], algo["day"]["then"]) == (0.2, None, 0.25)
     assert {X, Y} <= {int(k) for k in j["meta"]} and j["meta"][str(X)]["ticker"] == "XX"
+
+
+async def test_the_pages_table_in_usd_with_market_caps_and_week_lines():
+    ing = market()
+
+    class Store(FakeStore):
+        async def sparks(self, start, step):
+            return {X: [(start + step, 0.3), (start + 3 * step, 0.5)], 99: [(start, 1.0)]}
+
+    ing.store = Store()
+    app = create_app(settings())
+    app.state.ingest = ing
+    app.state.enricher = SimpleNamespace(algo_money=8_000_000_000 * 10**6)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                 base_url="http://t") as c:
+        r = await c.get("/v1/assets/table")
+        again = await c.get("/v1/assets/table")
+        s = await c.get("/v1/assets/sparks")
+    assert r.status_code == 200 and again.text == r.text
+    j = r.json()
+    assert [a["id"] for a in j["assets"]] == [ALGO, USDC, X, Y]     # by TVL
+    algo, _, x, y = j["assets"]
+    assert (x["rank"], x["p"], x["pa"], x["then"]) == (3, 0.4, 2.0, [0.36, 0.4, 0.2])
+    assert (x["v"], x["n"]) == ([4.0, 10.0, 18.0], [2, 5, 9])
+    assert (x["tvl"], x["mc"], x["circ"], x["supply"]) == pytest.approx((800, 4e5, 1e6, 1e9))
+    assert x["fdv"] is None             # 2e9 ALGO on 4,000 ALGO of TVL: past the cap
+    assert (y["mc"], y["circ"], y["then"]) == (None, None, [None, None, None])
+    # ALGO: the ledger's money in accounts, and no cap.
+    assert (algo["p"], algo["mc"], algo["fdv"]) == pytest.approx((0.2, 1.6e9, 2e9))
+    assert j["meta"][str(X)]["ticker"] == "XX" and j["algo_usd"] == 0.2
+
+    sp = s.json()
+    assert sp["step"] == 4 * 3600 and set(sp["sparks"]) == {str(X)}    # 99: no row
+    line = sp["sparks"][str(X)]
+    # From its close a week ago, carried over buckets with no trade; then its price now.
+    assert len(line) == 42 and line[:5] == [0.2, 0.3, 0.3, 0.5, 0.5] and line[-1] == 0.4
+
+
+def test_circulating_supply_is_what_the_reserve_doesnt_hold():
+    from adx.api.compat import circulating
+    read = {"roles_read": True, "reserve": addr(7)}
+    assert circulating(X, 1000, {**read, "reserve_amount": 900}, None) == 100
+    assert circulating(X, 1000, {**read, "reserve_amount": 2000}, None) == 0
+    assert circulating(X, 1000, {**read, "reserve_amount": None}, None) is None  # not read yet
+    assert circulating(X, 1000, {"roles_read": True, "reserve": None}, None) == 1000
+    assert circulating(X, 1000, {"roles_read": False}, None) is None
+    assert circulating(ALGO, 10**16, {}, 9 * 10**15) == 9 * 10**15
+    assert circulating(ALGO, 10**16, {}, None) is None
 
 
 def test_a_thin_pool_cant_price_a_deep_one_into_tvl():
@@ -501,24 +553,50 @@ async def test_an_idle_pool_takes_the_reserves_its_state_holds():
     assert (busy.reserve_a, busy.round) == (50, 198)
 
 
-async def test_pools_wait_for_the_follower_to_be_live():
+async def test_reserves_are_read_then_pools_once_the_follower_is_live():
     from adx.market.enrich import Enricher
 
     class Store:
         pools_asked = 0
 
+        def __init__(self):
+            self.held = {}
+
         async def assets_needing_info(self, limit, skip=()):
             return []
+
+        async def assets_needing_reserve(self, limit, stale_after, now, skip=()):
+            return [(a, r) for a, r in ((X, addr(7)), (Y, addr(6)))
+                    if a not in self.held and a not in skip]
+
+        async def set_reserve_amount(self, asset, amount, now):
+            self.held[asset] = amount
 
         async def pools_needing_info(self, *a):
             self.pools_asked += 1
             return []
 
+    class Algod:
+        money_reads = 0
+
+        async def asset_holding(self, address, asset):
+            if asset == Y:
+                raise RuntimeError("timed out")
+            return 123
+
+        async def money(self):
+            self.money_reads += 1
+            return 9_800_000_000 * 10**6
+
     follower = SimpleNamespace(pools=PoolBook(), round=1, live=False)
-    e = Enricher(Store(), None, None, follower=follower)
+    e = Enricher(Store(), Algod(), None, pace=0, follower=follower)
+    # Reserves don't wait for the follower; a failed read waits an hour.
+    assert await e.step() == 2 and e.store.held == {X: 123} and e.store.pools_asked == 0
+    assert e.algo_money == 9_800_000_000 * 10**6 and e.done["failed"] == 1
     assert await e.step() == 0 and e.store.pools_asked == 0 and e.waiting()
     follower.live = True
     assert await e.step() == 0 and e.store.pools_asked == 1 and not e.waiting()
+    assert e.algod.money_reads == 1    # once an hour
 
 
 async def test_the_enrichers_usage_today_outlives_a_restart():
@@ -590,6 +668,21 @@ async def test_the_database_reads_behind_the_api(store, tmp_path):
                                       "clawback": None}, ROUNDS[0], t1)
     ex = (await store.asset_extras([skip]))[skip]
     assert (ex["roles_read"], ex["manager"], ex["created_ts"]) == (True, addr(1), t1)
+    assert ex["reserve_amount"] is None
+    # Reserve holdings: only assets with a reserve set, again a day after their read.
+    assert skip not in [a for a, _ in await store.assets_needing_reserve(1000, 86400, t1)]
+    await store.set_asset_info(skip, {"manager": None, "reserve": addr(2), "freeze": None,
+                                      "clawback": None}, None, None)
+    assert (skip, addr(2)) in await store.assets_needing_reserve(1000, 86400, t1)
+    assert skip not in [a for a, _ in await store.assets_needing_reserve(1000, 86400, t1, [skip])]
+    await store.set_reserve_amount(skip, 10**19, t1)
+    assert (await store.asset_extras([skip]))[skip]["reserve_amount"] == 10**19
+    assert skip not in [a for a, _ in await store.assets_needing_reserve(1000, 86400, t1)]
+    assert skip in [a for a, _ in await store.assets_needing_reserve(1000, 86400, t1 + 86401)]
+    # A week's lines: 4-hour buckets of the hourly closes, oldest first.
+    lines = await store.sparks(t1 - 7 * 86400, 4 * 3600)
+    assert asset in lines and all(b % (4 * 3600) == 0 for b, _ in lines[asset])
+    assert [b for b, _ in lines[asset]] == sorted({b for b, _ in lines[asset]})
     pools = await store.pools_needing_info(1000, 86400, t1)
     assert pools and all(token is None for _, token in pools)
     p = pools[0][0]

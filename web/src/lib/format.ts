@@ -46,9 +46,11 @@ export function fmtPrice(p: number | null | undefined): string {
 export function fmtPct(c: number | null | undefined, digits = 1): string {
   if (c == null || !isFinite(c)) return "—";
   const v = c * 100;
-  const s = v > 0 ? "+" : v < 0 ? "−" : "";
   const a = Math.abs(v);
-  return `${s}${a >= 100 ? Math.round(a).toLocaleString("en-US") : a.toFixed(digits)}%`;
+  const text = a >= 100 ? Math.round(a).toLocaleString("en-US") : a.toFixed(digits);
+  // No sign on a change that rounds to nothing (a stablecoin's −0.0%).
+  const s = /[1-9]/.test(text) ? (v > 0 ? "+" : "−") : "";
+  return `${s}${text}%`;
 }
 
 export function fmtInt(n: number): string {

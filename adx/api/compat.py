@@ -18,9 +18,10 @@ priced asset can denominate. USDC is taken as $1. Where we differ:
   the pool that sets the price (1 for ALGO and USDC);
 - history starts 2026-12-03 17:30 UTC; venues are Tinyman 1.1 and 2 and
   Pact (constant product, StableSwap);
-- rank orders by TVL; circulating supply and market cap are 0 (unknown:
-  the reserve's holding isn't netted out yet), FDV is price x total
-  supply as Vestige's; labels are empty, views 0;
+- rank orders by TVL; circulating supply is the total less what the
+  reserve holds, market cap that x price, 0 past 1000x the asset's TVL
+  or until the reserve is read (Row.capped); FDV is price x total supply
+  as Vestige's; labels are empty, views 0;
 - /swaps lists pool swaps (type 0) only, both legs valued at the swap's
   value; a pool's id is derived from its address.
 """
@@ -29,6 +30,7 @@ import asyncio
 import json
 import math
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from algosdk import encoding
@@ -48,6 +50,11 @@ MAX_BASE_ROWS = 20_000       # stored candles one request may roll up
 MAX_IDS = 500                # asset ids in one asset_ids list
 MAX_TS = 4_102_444_800       # 2100-01-01
 CONFIDENCE_HALF = 1000.0     # ALGO of depth at which confidence is 0.5
+# A market cap (or FDV) past this many times the asset's TVL isn't served:
+# a reserve-less token minted to a contract, a bridge's 2^64 ceiling. Real
+# ones sit at 5-100x (USDC ~100, xALGO ~80, goBTC ~6 on 2026-12-13).
+VALUE_PER_TVL = 1000.0
+ALGO_TOTAL = 10_000_000_000  # ALGO's fixed supply, whole units
 TABLE_TTL = 60.0             # seconds the asset table is reused
 POOL_EXTRAS_TTL = 300.0
 ALGO_CREATED = 1560211200    # 2019-06-11, mainnet's genesis (as Vestige has it)
@@ -154,7 +161,26 @@ class Row:
     lockup: float = 0.0           # whole units in every known pool
     tvl_algo: float = 0.0         # its pools' value, both sides, in ALGO
     supply: float = 0.0           # whole units
+    circulating: float | None = None   # whole units outside its reserve; None: unknown
     rank: int = 0
+
+    def capped(self, units: float | None) -> float | None:
+        """`units` of it in ALGO at its price now, if that's at most
+        VALUE_PER_TVL times its pools' value (beyond, the units are a
+        minting ceiling or sit in a contract: no one could sell them at
+        that price). ALGO: always. None: unknown, or past the cap."""
+        if units is None or self.algo is None:
+            return None
+        value = units * self.algo
+        if self.id != ALGO and value > VALUE_PER_TVL * self.tvl_algo:
+            return None
+        return value
+
+    def market_cap_algo(self) -> float | None:
+        return self.capped(self.circulating)
+
+    def fdv_algo(self) -> float | None:
+        return self.capped(self.supply)
 
 
 class Denom:
@@ -233,6 +259,8 @@ class Compat:
         self.pool_extras_at = 0.0
         self.cache = TTLCache(5.0, 4096, max_bytes=32 << 20)
         self.builds = 0
+        # The ledger's ALGO in accounts (adx.market.enrich), set by the app.
+        self.algo_money: Callable[[], int | None] = lambda: None
 
     async def assets(self, ing) -> dict[int, Row]:
         if time.monotonic() - self.built < TABLE_TTL and self.table:
@@ -240,7 +268,7 @@ class Compat:
         async with self.lock:
             if time.monotonic() - self.built >= TABLE_TTL or not self.table:
                 try:
-                    self.table, self.protocol_tvl = await build_table(ing)
+                    self.table, self.protocol_tvl = await build_table(ing, self.algo_money())
                     self.built = time.monotonic()
                     self.builds += 1
                 except Busy:
@@ -258,7 +286,24 @@ class Compat:
         return self.pool_extras
 
 
-async def build_table(ing) -> tuple[dict[int, Row], dict[int, float]]:
+def circulating(aid: int, total: int, ex: dict, algo_money: int | None) -> int | None:
+    """Base units outside the asset's reserve: the total less what the
+    reserve holds, all of it with no reserve set. ALGO: the ledger's money
+    in accounts. None until its roles (and reserve) were read."""
+    if aid == ALGO:
+        return algo_money or None
+    if not ex.get("roles_read"):
+        return None
+    if ex.get("reserve") is None:
+        return total
+    held = ex.get("reserve_amount")
+    return None if held is None else max(0, total - held)
+
+
+async def build_table(ing, algo_money: int | None = None
+                      ) -> tuple[dict[int, Row], dict[int, float]]:
+    """Every asset in a known pool, ranked by TVL; `algo_money` is the
+    ledger's ALGO in accounts (microALGO, adx.market.enrich), if read."""
     now = int(time.time())
     stats, extras = {}, {}
     if ing.store is not None:
@@ -281,6 +326,8 @@ async def build_table(ing) -> tuple[dict[int, Row], dict[int, float]]:
         ex = extras.get(aid, {})
         st = stats.get(aid, {})
         unit = 10**a.decimals
+        total = ALGO_TOTAL * unit if aid == ALGO else ex["total"] if "total" in ex else a.total
+        circ = circulating(aid, total, ex, algo_money)
         rows[aid] = Row(
             id=aid, decimals=a.decimals,
             name=clean_text(a.name, 64) or None, ticker=clean_text(a.ticker, 16) or None,
@@ -294,7 +341,8 @@ async def build_table(ing) -> tuple[dict[int, Row], dict[int, float]]:
             vol_algo={k: st.get(f"va{k}", 0.0) for k in ("1h", "1d", "7d")},
             lockup=pools.lockup(aid) / unit,
             tvl_algo=tvl.get(aid, 0.0),
-            supply=(ex["total"] if "total" in ex else a.total) / unit,
+            supply=total / unit,
+            circulating=None if circ is None else circ / unit,
         )
     for i, r in enumerate(sorted(rows.values(), key=lambda r: (-r.tvl_algo, r.id)), 1):
         r.rank = i
@@ -304,12 +352,14 @@ async def build_table(ing) -> tuple[dict[int, Row], dict[int, float]]:
 def asset_detail(r: Row, d: Denom) -> dict:
     price = d.price(r.algo, r.usd)
     fdv = price * r.supply
-    # Circulating supply (and so market cap) needs the reserve's holding
-    # netted out, which we don't read yet. Total supply in its place made
-    # USDC 1.9e14 ALGO and put 2^64-supply bridged tokens at the top of
-    # order_by=market_cap (Vestige: 2.4e9). The spec types both as numbers,
-    # so they are 0, "unknown", rather than null.
-    circulating = cap = 0.0
+    # Circulating supply nets out what the reserve holds (total supply in
+    # its place made USDC 1.9e14 ALGO and put 2^64-supply bridged tokens at
+    # the top of order_by=market_cap; Vestige: 2.4e9). The market cap is
+    # capped by TVL (Row.capped). The spec types both as numbers, so
+    # unknown is 0 rather than null.
+    circulating = r.circulating or 0.0
+    cap_algo = r.market_cap_algo()
+    cap = d.from_algo(cap_algo) if cap_algo is not None else 0.0
     return {
         "rank": r.rank, "network_id": NETWORK, "id": r.id, "decimals": r.decimals,
         "created_at": r.created_at, "name": r.name, "ticker": r.ticker,
@@ -326,6 +376,73 @@ def asset_detail(r: Row, d: Denom) -> dict:
         "tvl": d.from_algo(r.tvl_algo),
         "labels": [], "image": r.image,
     }
+
+
+# -- the page's table (/v1/assets/table and /v1/assets/sparks) ---------------
+
+WINDOWS = ("1h", "1d", "7d")
+SPARK_STEP = 4 * 3600        # a week's line: a close every 4 hours,
+SPARK_POINTS = 42            # the last one the price now
+
+
+def _sig(x: float | None, digits: int = 6) -> float | None:
+    return None if x is None or not math.isfinite(x) else float(f"{x:.{digits}g}")
+
+
+def table_view(rows: dict[int, Row], algo_usd: float | None, assets, now: int) -> dict:
+    """Every asset of the table, ranked by TVL, in USD: its price now and
+    its closes an hour, a day and a week ago (`then`), volume and swaps
+    over those, TVL, market cap and FDV (None: unknown or past their cap,
+    Row.capped), circulating and total supply (whole units), and the
+    price's confidence; with each asset's metadata."""
+    def usd(algo_value: float | None) -> float | None:
+        return None if algo_value is None or not algo_usd else _sig(algo_value * algo_usd)
+
+    out = []
+    for r in sorted(rows.values(), key=lambda r: r.rank):
+        out.append({
+            "id": r.id, "rank": r.rank, "p": _sig(r.usd), "pa": _sig(r.algo),
+            "conf": round(r.conf, 3),
+            "then": [_sig(r.then[k][0]) if k in r.then else None for k in WINDOWS],
+            "v": [round(r.vol_usd[k], 2) for k in WINDOWS],
+            "n": [r.swaps[k] for k in WINDOWS],
+            "tvl": usd(r.tvl_algo), "mc": usd(r.market_cap_algo()), "fdv": usd(r.fdv_algo()),
+            "circ": _sig(r.circulating), "supply": _sig(r.supply),
+        })
+    meta = {r.id: m.public() for r in rows.values() if (m := assets.get(r.id)) is not None}
+    return {"ts": now, "algo_usd": _sig(algo_usd), "assets": out, "meta": meta}
+
+
+def spark_grid(now: int) -> int:
+    """The start of the week's first 4-hour bucket: the last of the
+    SPARK_POINTS buckets is the one in progress."""
+    return now - now % SPARK_STEP - (SPARK_POINTS - 1) * SPARK_STEP
+
+
+def spark_view(points: dict[int, list[tuple[int, float]]], rows: dict[int, Row],
+               now: int) -> dict:
+    """A week's line per asset that traded in it: its USD close at the end
+    of each 4-hour bucket from spark_grid(now) on (Store.sparks), carried
+    over buckets with no trade, from its close a week ago before its first
+    one; the last point is its price now. 4 significant digits."""
+    start = spark_grid(now)
+    out = {}
+    for aid, pts in points.items():
+        r = rows.get(aid)
+        if r is None or r.usd is None or not pts:
+            continue
+        last = r.then["7d"][0] if "7d" in r.then else None
+        vals: list[float | None] = []
+        i = 0
+        for k in range(SPARK_POINTS):
+            t = start + k * SPARK_STEP
+            while i < len(pts) and pts[i][0] <= t:
+                last = pts[i][1]
+                i += 1
+            vals.append(_sig(last, 4))
+        vals[-1] = _sig(r.usd, 4)
+        out[aid] = vals
+    return {"ts": now, "start": start, "step": SPARK_STEP, "sparks": out}
 
 
 def _sort(rows: list[dict], key: str, desc: bool) -> list[dict]:
@@ -428,9 +545,9 @@ def in_denom(bars: list[Bar], denom: int, dbars: list[Bar] | None):
 
 # -- the router --------------------------------------------------------------
 
-def compat_router() -> APIRouter:
+def compat_router(state: Compat | None = None) -> APIRouter:
     router = APIRouter()
-    state = Compat()
+    state = state or Compat()
     router.compat = state   # for /health and the tests
 
     # First, so a fixed path (/protocols/volume) isn't taken for a
