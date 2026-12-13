@@ -39,6 +39,8 @@ export type ChatState = {
   unread: number; // others' messages since the panel was last seen
   notice: { kind: "err" | "ok"; why: string; msg: string; text?: string; at: number } | null;
   reported: ReadonlySet<number>;
+  seen: boolean; // this browser opened the chat once (or waved its intro away)
+  peek: ChatMsg | null; // someone else's newest line while the panel is closed
 };
 
 export const MAX_CHARS = 280;
@@ -63,6 +65,8 @@ const DEFAULTS: ChatState = {
   unread: 0,
   notice: null,
   reported: new Set(),
+  seen: true, // until this browser's own is read: no intro on the server's render
+  peek: null,
 };
 
 let state: ChatState = DEFAULTS;
@@ -70,6 +74,7 @@ const listeners = new Set<() => void>();
 let started = false;
 let modPending = false; // a key was sent and not yet confirmed
 let lastSent: string | null = null; // put back in the box if the server refuses it
+let quiet = false; // a peek was waved away: no more in this tab
 
 function set(patch: Partial<ChatState>) {
   state = { ...state, ...patch };
@@ -78,7 +83,7 @@ function set(patch: Partial<ChatState>) {
 
 function savePanel() {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ open: state.open, events: state.events }));
+    localStorage.setItem(KEY, JSON.stringify({ open: state.open, events: state.events, seen: state.seen }));
   } catch {}
 }
 
@@ -89,6 +94,8 @@ function loadPanel() {
       ...state,
       open: raw.open === true && !getBookmarks().open,
       events: raw.events !== false,
+      // Saved before "seen" was: an "open" there means the panel was used.
+      seen: raw.seen === true || typeof raw.open === "boolean",
     };
   } catch {}
 }
@@ -161,12 +168,16 @@ function onChat(e: ChatEvent) {
         msgs: [...state.msgs, m].slice(-MAX_MSGS),
         unread: mine || visible() ? state.unread : state.unread + 1,
         notice: mine && state.notice?.kind === "err" ? null : state.notice,
+        peek: !mine && !state.open && !quiet ? m : state.peek,
       });
       break;
     }
     case "chat-hide": {
       const ids = new Set(e.ids as number[]);
-      set({ msgs: state.msgs.filter((m) => !ids.has(m.id)) });
+      set({
+        msgs: state.msgs.filter((m) => !ids.has(m.id)),
+        peek: state.peek && ids.has(state.peek.id) ? null : state.peek,
+      });
       break;
     }
     case "chat-err":
@@ -237,10 +248,22 @@ export function getChat(): ChatState {
 export function setChatOpen(open: boolean) {
   start();
   if (open && getBookmarks().open) setBookmarksOpen(false);
-  set({ open, unread: open ? 0 : state.unread });
+  set(open ? { open, unread: 0, peek: null, seen: true } : { open });
   const el = document.documentElement;
   if (open) el.dataset.chat = "open";
   else delete el.dataset.chat;
+  savePanel();
+}
+
+/** The peek waved away: none again in this tab. */
+export function dismissPeek() {
+  quiet = true;
+  if (state.peek) set({ peek: null });
+}
+
+/** The first-visit intro waved away: never again in this browser. */
+export function dismissIntro() {
+  set({ seen: true });
   savePanel();
 }
 

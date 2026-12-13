@@ -2,7 +2,7 @@
 
 // Bookmarks (lib/bookmarks.ts) on screen:
 // - BookmarksPanel: the side panel on every page (Shell), collapsed to a tab
-//   on the window's right edge. Its lists are named and switched at the top;
+//   on the window's right edge (BookmarksTab). Its lists are named and switched at the top;
 //   a bookmark opens its market's page, drags to another place or onto
 //   another list, and goes with its ×. A chart in full screen keeps the
 //   panel, and opening a bookmark from it keeps the full screen
@@ -116,14 +116,7 @@ export function BookmarksPanel() {
 
   useEffect(() => setConfirm(false), [list.id]);
 
-  if (!bm.open) {
-    return (
-      <button className="bm-tab" onClick={() => setPanelOpen(true)} title="Bookmarks (Alt+B)" aria-label="Open bookmarks" aria-expanded={false}>
-        <BookmarkIcon filled={list.items.length > 0} />
-        <span>Bookmarks</span>
-      </button>
-    );
-  }
+  if (!bm.open) return null; // BookmarksTab stands for it
 
   const startNaming = (n: Naming) => {
     setNaming(n);
@@ -385,6 +378,27 @@ function Items({ listId, items, current, drag, setDrag }: {
       })}
       {drag && drag.list == null && drag.over === items.length && drag.from !== items.length - 1 && <div className="bm-drop-end" />}
     </div>
+  );
+}
+
+// --- the panel collapsed: a tab on the window's right edge (Shell's edge-tabs), below the chat's ---
+
+export function BookmarksTab() {
+  const bm = useBookmarks();
+  if (bm.open) return null;
+  const n = activeList(bm).items.length;
+  return (
+    <button
+      className="bm-tab"
+      onClick={() => setPanelOpen(true)}
+      title="Bookmarks (Alt+B)"
+      aria-label={n ? `Open bookmarks, ${n} in this list` : "Open bookmarks"}
+      aria-expanded={false}
+    >
+      <BookmarkIcon filled={n > 0} />
+      <span>Bookmarks</span>
+      {n > 0 && <b className="bm-tab-n num">{n}</b>}
+    </button>
   );
 }
 

@@ -1,13 +1,16 @@
 "use client";
 
 // The chat on screen (lib/chat.ts, adx/chat.py):
-// - ChatPanel: the side panel on every page (Shell), collapsed to a tab on
-//   the window's right edge above the bookmarks' one; only one of the two is
-//   open at a time. Messages, and between them the chain's news (whale
-//   trades, big ARBs, liquidations, donations), newest at the bottom.
-//   $TICKER in a message is a chip with the coin's live price; an Algorand
-//   address shows by name, as on the tape. Alt+C opens and closes it.
-// - ChatButton: the header's "N watching live", which opens it.
+// - ChatPanel: the side panel on every page (Shell); only it or the
+//   bookmarks' is open at a time. Messages, and between them the chain's
+//   news (whale trades, big ARBs, liquidations, donations), newest at the
+//   bottom. $TICKER in a message is a chip with the coin's live price; an
+//   Algorand address shows by name, as on the tape. Alt+C opens and closes it.
+// - ChatTab: the panel collapsed, a tab on the window's right edge above the
+//   bookmarks' one, in the accent color with how many are here. Someone
+//   else's new line peeks out beside it for a few seconds; a browser that
+//   never opened the chat gets a short intro there once a session.
+// - ChatButton: the header's "N watching live · Chat", which opens it.
 // No links: the server refuses a message with one, so nothing here is ever
 // made into a link to another site.
 
@@ -15,8 +18,8 @@ import Link from "next/link";
 import { memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBookmarks } from "@/lib/bookmarks";
 import {
-  type ChainLine, type ChatMsg, clearNotice, handleHue, MAX_CHARS, moderate, report, say,
-  setChatEvents, setChatOpen, useChat,
+  type ChainLine, type ChatMsg, clearNotice, dismissIntro, dismissPeek, handleHue, MAX_CHARS, moderate,
+  report, say, setChatEvents, setChatOpen, useChat,
 } from "@/lib/chat";
 import { coinHref } from "@/lib/coin";
 import { chg, fmtPx, fmtVal, USD, useDenom, type Denom } from "@/lib/denom";
@@ -44,23 +47,151 @@ function typing(t: EventTarget | null): boolean {
 
 // --- the header's button ---
 
-/** "12 watching live": people with the page open right now; opens the chat. */
+const unreadText = (n: number) => (n > 99 ? "99+" : String(n));
+
+/** "12 watching live · Chat": people with the page open right now; opens the chat. */
 export function ChatButton({ online, bump }: { online: number; bump: boolean }) {
   const chat = useChat();
   return (
     <button
       className={`presence presence-btn ${bump ? "bump" : ""}`}
       onClick={() => setChatOpen(!chat.open)}
-      title="People with this page open right now (you included). Click to chat with them."
+      title="People with this page open right now (you included). Click to chat with them (Alt+C)."
       aria-expanded={chat.open}
     >
       <i aria-hidden />
-      <b className="num">{fmtInt(online)}</b> watching live
+      <b className="num">{fmtInt(online)}</b> <span className="presence-label">watching live</span>
       <span className="presence-chat">
         <ChatIcon />
-        {chat.unread > 0 && !chat.open && <span className="chat-badge num">{chat.unread > 99 ? "99+" : chat.unread}</span>}
+        Chat
+        {chat.unread > 0 && !chat.open && <span className="chat-badge num">{unreadText(chat.unread)}</span>}
       </span>
     </button>
+  );
+}
+
+// --- the collapsed panel ---
+
+const PEEK_MS = 9000; // a new line shows beside the tab this long
+const INTRO_DELAY_MS = 2500; // after the room answered
+const INTRO_MS = 20000;
+const INTRO_KEY = "adx.chat.intro"; // sessionStorage: the intro was shown in this tab
+
+/** The chat collapsed to a tab on the window's right edge (Shell's edge-tabs). */
+export function ChatTab() {
+  const chat = useChat();
+  const bmOpen = useBookmarks().open;
+  const online = useLive((s) => s.social?.online ?? 0);
+  const [intro, setIntro] = useState(false);
+  const [peekOn, setPeekOn] = useState(false);
+
+  // The intro: a browser that never opened the chat, once a tab session.
+  useEffect(() => {
+    if (chat.seen || chat.open || !chat.joined) return;
+    try {
+      if (sessionStorage.getItem(INTRO_KEY)) return;
+    } catch {
+      return;
+    }
+    const t = setTimeout(() => {
+      try {
+        sessionStorage.setItem(INTRO_KEY, "1");
+      } catch {}
+      setIntro(true);
+    }, INTRO_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [chat.seen, chat.open, chat.joined]);
+  useEffect(() => {
+    if (!intro) return;
+    const t = setTimeout(() => setIntro(false), INTRO_MS);
+    return () => clearTimeout(t);
+  }, [intro]);
+
+  // Someone else's new line, for a few seconds.
+  const peekId = chat.peek?.id;
+  useEffect(() => {
+    setPeekOn(peekId != null);
+    if (peekId == null) return;
+    const t = setTimeout(() => setPeekOn(false), PEEK_MS);
+    return () => clearTimeout(t);
+  }, [peekId]);
+
+  if (chat.open) return null;
+
+  const showIntro = intro && !chat.seen;
+  const peek = peekOn && chat.peek ? chat.peek : null;
+  const last = chat.msgs.length ? chat.msgs[chat.msgs.length - 1] : null;
+  const label = [
+    "Open the live chat",
+    online > 0 ? `${fmtInt(online)} here` : "",
+    chat.unread > 0 ? `${chat.unread} new` : "",
+  ].filter(Boolean).join(", ");
+
+  return (
+    <div className="chat-tab-wrap">
+      <button
+        className={`chat-tab${chat.unread > 0 ? " unread" : ""}`}
+        onClick={() => setChatOpen(true)}
+        title="Live chat (Alt+C)"
+        aria-label={label}
+        aria-expanded={false}
+      >
+        {online > 0 && (
+          <span className="chat-tab-here num">
+            <i aria-hidden />
+            {fmtInt(online)}
+          </span>
+        )}
+        <ChatIcon />
+        <span className="chat-tab-label">Live chat</span>
+        {chat.unread > 0 && <b className="chat-badge num">{unreadText(chat.unread)}</b>}
+      </button>
+      {!bmOpen && (peek || showIntro) && (
+        <Peek
+          m={peek ?? last}
+          intro={!peek}
+          online={online}
+          onClose={() => {
+            if (peek) dismissPeek();
+            else {
+              setIntro(false);
+              dismissIntro();
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Beside the tab: a new line, or (intro) the room's last one and how to join. */
+function Peek({ m, intro, online, onClose }: { m: ChatMsg | null; intro: boolean; online: number; onClose: () => void }) {
+  return (
+    <div className={`chat-peek${intro ? " intro" : ""}`} role="status">
+      <button className="chat-peek-body" onClick={() => setChatOpen(true)}>
+        <span className="chat-peek-head">
+          <i aria-hidden />
+          {intro ? "Live chat" : "New in the chat"}
+          {online > 0 && <span className="faint">· {fmtInt(online)} here</span>}
+        </span>
+        {m && (
+          <span className="chat-peek-msg">
+            <b className="chat-h" style={{ "--hue": handleHue(m.h) } as React.CSSProperties}>
+              {m.h}
+            </b>{" "}
+            {m.txt}
+          </span>
+        )}
+        {intro && (
+          <span className="chat-peek-cta">
+            {m ? "Everyone on AlgoAlgo, live. Join in →" : "Everyone on AlgoAlgo, live. Say gm →"}
+          </span>
+        )}
+      </button>
+      <button className="chat-peek-x" onClick={onClose} aria-label={intro ? "Dismiss the chat's intro" : "Dismiss"} title="Dismiss">
+        ×
+      </button>
+    </div>
   );
 }
 
@@ -280,15 +411,7 @@ export function ChatPanel() {
     } else setMissed((n) => n + 1);
   }, [lastKey, chat.open]); // a new last item, or the panel opening
 
-  if (!chat.open) {
-    return (
-      <button className="chat-tab" onClick={() => setChatOpen(true)} title="Chat (Alt+C)" aria-label="Open the chat" aria-expanded={false}>
-        <ChatIcon />
-        <span>Chat</span>
-        {chat.unread > 0 && <b className="chat-badge num">{chat.unread > 99 ? "99+" : chat.unread}</b>}
-      </button>
-    );
-  }
+  if (!chat.open) return null; // ChatTab stands for it
 
   const muted = chat.muted != null && (chat.muted === 0 || chat.muted * 1000 > Date.now());
   const offline = status === "offline" || status === "connecting" || !chat.joined;

@@ -10,15 +10,16 @@
 // (whose section its query string names). The feed's banners, its trade
 // toasts and the tape's controls are for the Algorand pages only.
 // The bookmarks panel is on every page too, beside it (Bookmarks.tsx), and so
-// is the chat's (Chat.tsx); one of the two is open at a time.
+// is the chat's (Chat.tsx); one of the two is open at a time. Collapsed, they
+// are tabs on the window's right edge, one column, the chat's on top.
 
 import { Suspense, useEffect } from "react";
 import { usePrefs } from "@/lib/prefs";
 import { API_URL, live, useLive } from "@/lib/store";
 import { AlertWatcher } from "./AlertWatcher";
-import { BookmarksPanel } from "./Bookmarks";
+import { BookmarksPanel, BookmarksTab } from "./Bookmarks";
 import { Boundary } from "./Boundary";
-import { ChatPanel } from "./Chat";
+import { ChatPanel, ChatTab } from "./Chat";
 import { CoinTicker } from "./CoinTicker";
 import { Header } from "./Header";
 import type { PageSection } from "./SectionTabs";
@@ -69,6 +70,15 @@ export function Shell({ children, section = "algo" }: { children: React.ReactNod
         <Toasts chain={chain} />
         <AlertWatcher />
       </Boundary>
+      {/* The two panels collapsed: tabs on the window's right edge, the chat's first. */}
+      <div className="edge-tabs">
+        <Boundary name="chat tab" quiet>
+          <ChatTab />
+        </Boundary>
+        <Boundary name="bookmarks tab" quiet>
+          <BookmarksTab />
+        </Boundary>
+      </div>
       <Boundary name="bookmarks" quiet>
         {/* It reads the page's market from the query string. */}
         <Suspense fallback={null}>

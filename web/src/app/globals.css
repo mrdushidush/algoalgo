@@ -1231,19 +1231,28 @@ h1.heart-title { margin: 0; font-size: 14px; }
 }
 
 /* ---------- bookmarks (Bookmarks.tsx) ---------- */
-:root { --bm-w: 300px; --bm-tab-w: 26px; }
-/* Collapsed: a tab on the window's right edge. */
-.bm-tab {
+:root { --bm-w: 300px; --bm-tab-w: 32px; }
+/* Collapsed, the chat and the bookmarks are tabs on the window's right edge,
+   one column (Shell), the chat's first. Under an open panel (z-index 70). */
+.edge-tabs {
   position: fixed; right: 0; top: 50%; transform: translateY(-50%); z-index: 55;
-  width: var(--bm-tab-w); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0;
-  border: 1px solid var(--axis); border-right: 0; border-radius: 10px 0 0 10px;
-  background: var(--surface); color: var(--ink-2); cursor: pointer; font: inherit; font-size: 11.5px; font-weight: 600;
-  box-shadow: -6px 0 20px -12px rgba(0, 0, 0, 0.6);
+  display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
 }
-.bm-tab span { writing-mode: vertical-rl; transform: rotate(180deg); letter-spacing: 0.03em; }
-.bm-tab:hover { color: var(--ink); background: var(--surface-2); }
-/* A chart in full screen has the panel's button in its bar instead. */
-html[data-chart-full] .bm-tab { display: none; }
+/* A chart in full screen has the bookmarks' button in its bar instead. */
+html[data-chart-full] .edge-tabs { display: none; }
+.bm-tab, .chat-tab {
+  position: relative; width: var(--bm-tab-w); display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 12px 0;
+  border: 1px solid var(--axis); border-right: 0; border-radius: 12px 0 0 12px;
+  cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 650;
+  box-shadow: -8px 0 24px -12px rgba(0, 0, 0, 0.7); transition: width 0.15s ease-out, background-color 0.15s;
+}
+/* Hovered, a tab leans out of the edge. */
+.bm-tab:hover, .chat-tab:hover { width: calc(var(--bm-tab-w) + 5px); }
+.bm-tab span, .chat-tab-label { writing-mode: vertical-rl; transform: rotate(180deg); letter-spacing: 0.04em; }
+.bm-tab { background: var(--surface-2); color: var(--ink); }
+.bm-tab:hover { background: var(--surface-3); }
+.bm-tab > svg { color: var(--accent-ink); }
+.bm-tab-n { font-size: 10.5px; font-weight: 700; color: var(--ink-2); }
 /* The browser's full screen is the whole page's now (for the panel): a full chart still hides the toasts, as when it was the card's. */
 html[data-chart-full] .toasts { display: none; }
 .bm-panel {
@@ -1363,18 +1372,59 @@ html[data-chart-full] .toasts { display: none; }
 /* ---------- chat (Chat.tsx) ---------- */
 :root { --chat-w: 340px; --chat-l: 70%; }
 :root[data-theme="light"] { --chat-l: 36%; }
-/* Collapsed: a tab on the window's right edge, above the bookmarks' one. */
+/* Collapsed: the accent-colored tab above the bookmarks' one (.edge-tabs),
+   with how many are here; it glows while there are lines not seen yet. */
+.chat-tab-wrap { position: relative; }
 .chat-tab {
-  position: fixed; right: 0; bottom: calc(50% + 62px); z-index: 55;
-  width: var(--bm-tab-w); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0;
-  border: 1px solid var(--axis); border-right: 0; border-radius: 10px 0 0 10px;
-  background: var(--surface); color: var(--ink-2); cursor: pointer; font: inherit; font-size: 11.5px; font-weight: 600;
-  box-shadow: -6px 0 20px -12px rgba(0, 0, 0, 0.6);
+  background: var(--accent); color: #ffffff; border-color: color-mix(in srgb, var(--accent) 65%, #ffffff);
+  box-shadow: -8px 0 26px -10px color-mix(in srgb, var(--accent) 85%, transparent);
 }
-.chat-tab span { writing-mode: vertical-rl; transform: rotate(180deg); letter-spacing: 0.03em; }
-.chat-tab:hover { color: var(--ink); background: var(--surface-2); }
-.chat-tab > svg { color: var(--accent-ink); }
-html[data-chart-full] .chat-tab { display: none; }
+.chat-tab:hover { background: color-mix(in srgb, var(--accent) 85%, #ffffff); }
+.chat-tab-here { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; }
+.chat-tab-here i {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--good); box-sizing: content-box;
+  border: 1.5px solid #ffffff; animation: online 2.4s infinite;
+}
+.chat-tab .chat-badge { position: absolute; top: -8px; left: -9px; box-shadow: 0 0 0 2px var(--page); }
+.chat-tab.unread { animation: chatcall 2.2s ease-in-out infinite; }
+@keyframes chatcall {
+  50% { box-shadow: -8px 0 34px -2px color-mix(in srgb, var(--accent) 90%, transparent); }
+}
+/* Beside the tab: someone else's new line, or the first visit's intro. */
+.chat-peek {
+  position: absolute; right: calc(100% + 12px); top: 0; z-index: 1;
+  width: min(272px, calc(100vw - var(--bm-tab-w) - 28px)); display: flex; align-items: flex-start;
+  background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--axis)); border-radius: 12px;
+  box-shadow: 0 16px 40px -14px rgba(0, 0, 0, 0.8); animation: peekin 0.22s ease-out;
+}
+.chat-peek::after {
+  content: ""; position: absolute; right: -6px; top: 20px; width: 10px; height: 10px; background: var(--surface);
+  border: solid color-mix(in srgb, var(--accent) 55%, var(--axis)); border-width: 1px 1px 0 0; transform: rotate(45deg);
+}
+@keyframes peekin { from { transform: translateX(10px); opacity: 0; } }
+.chat-peek-body {
+  flex: 1; min-width: 0; display: grid; gap: 5px; padding: 10px 2px 11px 12px; border: 0; border-radius: 12px 0 0 12px;
+  background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+}
+.chat-peek-head { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 650; color: var(--accent-ink); }
+.chat-peek-head i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); animation: online 2.4s infinite; }
+.chat-peek-head .faint { font-weight: 500; }
+.chat-peek-msg {
+  font-size: 13px; line-height: 1.45; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.chat-peek-cta { font-size: 12px; font-weight: 600; color: var(--accent-ink); }
+.chat-peek-body:hover .chat-peek-cta { text-decoration: underline; }
+.chat-peek-x {
+  flex: none; width: 26px; height: 26px; margin: 6px 6px 0 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--ink-3); font: inherit; font-size: 17px; line-height: 1; cursor: pointer;
+}
+.chat-peek-x:hover { background: var(--surface-2); color: var(--ink); }
+@media (prefers-reduced-motion: reduce) {
+  .chat-tab.unread, .chat-tab-here i, .chat-peek-head i { animation: none; }
+  .chat-peek { animation: none; }
+  .bm-tab, .chat-tab { transition: none; }
+}
 .chat-badge {
   min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--down); color: #ffffff;
   font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
@@ -1466,10 +1516,19 @@ html[data-chart-full] .chat-tab { display: none; }
 .chat-notice { padding: 0 14px 6px; font-size: 12px; line-height: 1.4; }
 .chat-notice.err { color: var(--down); }
 .chat-notice.ok { color: var(--good); }
-/* The header's "N watching live" opens the chat. */
-.presence-btn { font: inherit; font-size: 12px; cursor: pointer; }
-.presence-btn:hover { border-color: var(--axis); color: var(--ink); }
+/* The header's "N watching live · Chat" opens the chat. */
+.presence-btn {
+  font: inherit; font-size: 12px; cursor: pointer;
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+}
+.presence-btn:hover { border-color: var(--accent); color: var(--ink); background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
 .presence-btn[aria-expanded="true"] { border-color: var(--accent); }
-.presence-chat { position: relative; display: inline-grid; place-items: center; margin-left: 2px; color: var(--accent-ink); }
+.presence-chat {
+  position: relative; display: inline-flex; align-items: center; gap: 4px; margin-left: 3px; padding-left: 8px;
+  border-left: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); color: var(--accent-ink); font-weight: 650;
+}
 .presence-chat svg { width: 14px; height: 14px; }
-.presence-chat .chat-badge { position: absolute; top: -9px; right: -11px; }
+.presence-chat .chat-badge { position: absolute; top: -9px; right: -12px; }
+/* Phones: "● 5 · Chat". */
+@media (max-width: 640px) { .presence-label { display: none; } }
