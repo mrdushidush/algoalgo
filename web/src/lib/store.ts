@@ -13,6 +13,7 @@
 // The socket also carries people (adx/social.py): the page says hello with
 // its visitor id, tells the server which asset it focuses on and what it
 // likes, and gets back who's here, who watches what, likes and donations.
+// And the chat (adx/chat.py, lib/chat.ts), whose messages go to onChat().
 //
 // Names for addresses come with the snapshot and each block (those the server
 // knows), and as "names" messages when an NFD lookup answers later.
@@ -74,6 +75,11 @@ const EMPTY: LiveState = {
 type Listener = () => void;
 type TradeListener = (t: Trade, live: boolean) => void;
 type EventListener = (e: ChainEvent, live: boolean) => void;
+// The chat (lib/chat.ts): every "chat…" message, the room that comes with
+// "me" as "chat-me", and "chat-offline" when the socket drops.
+export type ChatEvent = { t: string; [k: string]: unknown };
+type ChatListener = (e: ChatEvent) => void;
+type SnapshotListener = (s: Snapshot) => void;
 type Spilled = { at: number; trade?: Trade; event?: ChainEvent };
 
 function keyed<T>(rec: Record<string, T>): Record<number, T> {
@@ -87,6 +93,8 @@ class LiveStore {
   private listeners = new Set<Listener>();
   private tradeListeners = new Set<TradeListener>();
   private eventListeners = new Set<EventListener>();
+  private chatListeners = new Set<ChatListener>();
+  private snapshotListeners = new Set<SnapshotListener>();
   private queue: Spilled[] = [];
   private ws: WebSocket | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -149,6 +157,32 @@ class LiveStore {
     };
   }
 
+  onChat(l: ChatListener) {
+    this.chatListeners.add(l);
+    return () => {
+      this.chatListeners.delete(l);
+    };
+  }
+
+  /** After each snapshot (the first, and every reconnect's). */
+  onSnapshotTaken(l: SnapshotListener) {
+    this.snapshotListeners.add(l);
+    return () => {
+      this.snapshotListeners.delete(l);
+    };
+  }
+
+  /** A chat message to the server; false when the socket isn't open. */
+  chat(msg: ChatEvent): boolean {
+    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(msg));
+    return true;
+  }
+
+  private emitChat(e: ChatEvent) {
+    this.chatListeners.forEach((l) => safely(() => l(e)));
+  }
+
   onEvent(l: EventListener) {
     this.eventListeners.add(l);
     return () => {
@@ -179,7 +213,10 @@ class LiveStore {
         else if (ev.t === "block") this.onBlock(ev as BlockEvent);
         else if (ev.t === "social") this.set({ social: ev as Social });
         else if (ev.t === "donate") this.set({ donate: ev.donate as Donate });
-        else if (ev.t === "me") this.set({ liked: new Set<number>(ev.liked) });
+        else if (ev.t === "me") {
+          this.set({ liked: new Set<number>(ev.liked) });
+          if (ev.chat) this.emitChat({ ...ev.chat, t: "chat-me" });
+        } else if (typeof ev.t === "string" && ev.t.startsWith("chat")) this.emitChat(ev);
         else if (ev.t === "liked") this.onLiked(ev.asset, ev.on, ev.n);
         else if (ev.t === "names") this.addNames(ev.names as Record<string, AddrName>);
       } catch (err) {
@@ -188,6 +225,7 @@ class LiveStore {
     };
     ws.onclose = () => {
       this.ws = null;
+      this.emitChat({ t: "chat-offline" });
       this.set({ status: "offline" });
       const wait = Math.min(15000, 1000 * 2 ** this.retry++);
       setTimeout(() => this.connect(), wait);
@@ -221,6 +259,7 @@ class LiveStore {
       lastBlockAt: performance.now(),
       names: this.mergeNames(s.names) ?? this.state.names,
     });
+    this.snapshotListeners.forEach((l) => safely(() => l(s)));
   }
 
   private onBlock(ev: BlockEvent) {

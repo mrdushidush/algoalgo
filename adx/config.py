@@ -107,6 +107,10 @@ class Settings:
     enrich: bool = field(default_factory=lambda: _env("ENRICH", "1") in ("1", "true", "yes"))
     enrich_daily_requests: int = field(default_factory=lambda: int(_env(
         "ENRICH_DAILY_REQUESTS", "15000")))
+    # The live chat (adx.chat) on the live socket. The admin key makes a
+    # socket that sends it a moderator (hide, mute); empty: none can.
+    chat: bool = field(default_factory=lambda: _env("CHAT", "1") in ("1", "true", "yes"))
+    chat_admin_key: str = field(default_factory=lambda: _env("CHAT_ADMIN_KEY", "").strip())
     # Browser origins allowed to call the API (the Next.js dev server).
     cors_origins: tuple[str, ...] = field(default_factory=lambda: tuple(
         o.strip() for o in _env(

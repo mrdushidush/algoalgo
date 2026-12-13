@@ -156,6 +156,11 @@ class AssetBook:
     def get(self, asset_id: int) -> Asset | None:
         return self._assets.get(asset_id)
 
+    def tickers(self) -> list[tuple[int, str, bool]]:
+        """(id, ticker, on Tinyman's list) of every asset read: $TICKER in
+        the chat (adx.chat.Tickers)."""
+        return [(a.id, a.ticker, a.listed) for a in self._assets.values() if not a.provisional]
+
     def vouched(self, asset_id: int) -> bool:
         """ALGO, or an asset on Tinyman's public list. Anything else is named
         by whoever made it, and priced by whatever pool they wash-trade."""

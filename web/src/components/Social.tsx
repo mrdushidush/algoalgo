@@ -6,8 +6,10 @@
 import { useEffect, useRef, useState } from "react";
 import { fmtInt } from "@/lib/format";
 import { live, useLive } from "@/lib/store";
+import { ChatButton } from "./Chat";
 
-/** "12 watching live": distinct visitors with the page open right now. */
+/** "12 watching live": distinct visitors with the page open right now. A
+ * click opens the chat with them (Chat.tsx). */
 export function Presence() {
   const online = useLive((s) => s.social?.online ?? 0);
   const prev = useRef(online);
@@ -22,12 +24,7 @@ export function Presence() {
     prev.current = online;
   }, [online]);
   if (!online) return null;
-  return (
-    <span className={`presence ${bump ? "bump" : ""}`} title="People with this page open right now (you included)">
-      <i aria-hidden />
-      <b className="num">{fmtInt(online)}</b> watching live
-    </span>
-  );
+  return <ChatButton online={online} bump={bump} />;
 }
 
 /** A heart and its count; one like per visitor, a click toggles it. */

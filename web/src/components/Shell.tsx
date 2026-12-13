@@ -9,7 +9,8 @@
 // /coin), a Hyperliquid section's key for its page, "market" for /market
 // (whose section its query string names). The feed's banners, its trade
 // toasts and the tape's controls are for the Algorand pages only.
-// The bookmarks panel is on every page too, beside it (Bookmarks.tsx).
+// The bookmarks panel is on every page too, beside it (Bookmarks.tsx), and so
+// is the chat's (Chat.tsx); one of the two is open at a time.
 
 import { Suspense, useEffect } from "react";
 import { usePrefs } from "@/lib/prefs";
@@ -17,6 +18,7 @@ import { API_URL, live, useLive } from "@/lib/store";
 import { AlertWatcher } from "./AlertWatcher";
 import { BookmarksPanel } from "./Bookmarks";
 import { Boundary } from "./Boundary";
+import { ChatPanel } from "./Chat";
 import { CoinTicker } from "./CoinTicker";
 import { Header } from "./Header";
 import type { PageSection } from "./SectionTabs";
@@ -72,6 +74,9 @@ export function Shell({ children, section = "algo" }: { children: React.ReactNod
         <Suspense fallback={null}>
           <BookmarksPanel />
         </Suspense>
+      </Boundary>
+      <Boundary name="chat" quiet>
+        <ChatPanel />
       </Boundary>
     </div>
   );

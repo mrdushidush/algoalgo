@@ -47,8 +47,9 @@ MAX_IDS_PER_IP = 25
 # worth dropped in one window is closed (`Abuse`).
 MSG_BURST, MSG_WINDOW = 30, 10.0
 LIKES_PER_MINUTE = 30
-# The page's messages are under 100 characters: a longer one is closed on.
-MAX_MSG_CHARS = 512
+# The page's messages are under 100 characters, a chat line (adx.chat) under
+# 2,000 even with every character escaped: a longer one is closed on.
+MAX_MSG_CHARS = 2048
 RECENT_DONATIONS = 12
 # Payments to the donation address below this are dust (or spam), not shown.
 DONATION_MIN_USD = 0.05
@@ -300,6 +301,7 @@ class Conn:
     ip: str
     vh: bytes | None = None
     counted: bool = False          # within its IP's daily id cap
+    mod: bool = False              # sent the chat's moderator key (adx.chat)
     focus: int | None = None
     human: bool = False
     msgs: deque = field(default_factory=deque)
@@ -321,6 +323,7 @@ class Social:
         self.donation_address = donation_address
         self.known_asset = known_asset
         self.publish = publish
+        self.chat = None    # adx.chat.Chat, set by the API: its messages ride this socket
         self.conns: set[Conn] = set()
         self.watchers: Counter = Counter()
         self.likes: Counter = Counter()
@@ -448,7 +451,10 @@ class Social:
             c.counted = self._admit(c.ip, c.vh)
             if c.counted:
                 await self.store.visit(utc_today(), c.vh, False)
-            return {"t": "me", "liked": await self.store.liked_by(c.vh)}
+            me = {"t": "me", "liked": await self.store.liked_by(c.vh)}
+            if self.chat is not None:
+                me["chat"] = self.chat.me(c)
+            return me
         if c.vh is None:
             return None
         if kind == "human":
@@ -457,6 +463,8 @@ class Social:
                 if c.counted:
                     await self.store.visit(utc_today(), c.vh, True)
             return None
+        if isinstance(kind, str) and kind.startswith("chat-"):
+            return await self.chat.handle(c, kind, msg) if self.chat is not None else None
         asset = msg.get("asset")
         if asset is not None and (not isinstance(asset, int) or isinstance(asset, bool)
                                   or not 0 < asset < 2**63 or not self.known_asset(asset)):

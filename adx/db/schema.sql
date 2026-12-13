@@ -269,3 +269,25 @@ CREATE TABLE IF NOT EXISTS donations (
     amount_units float8 NOT NULL,          -- whole units
     usd          float8                    -- its value when it landed
 );
+
+-- The live chat (adx/chat.py): one room. `visitor` as in the social tables;
+-- no IPs. Rows older than 30 days are deleted (their reports with them).
+CREATE TABLE IF NOT EXISTS chat_msg (
+    id        bigserial PRIMARY KEY,
+    ts        timestamptz NOT NULL DEFAULT now(),
+    visitor   bytea NOT NULL,
+    body      text NOT NULL,
+    assets    text,                        -- JSON: $TICKER -> asset id, read when posted
+    moderator boolean NOT NULL DEFAULT false,
+    hidden    boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS chat_msg_ts ON chat_msg (ts);
+CREATE TABLE IF NOT EXISTS chat_report (
+    msg     bigint NOT NULL REFERENCES chat_msg (id) ON DELETE CASCADE,
+    visitor bytea NOT NULL,
+    PRIMARY KEY (msg, visitor)
+);
+CREATE TABLE IF NOT EXISTS chat_mute (
+    visitor bytea PRIMARY KEY,
+    until   timestamptz                    -- NULL: for good
+);

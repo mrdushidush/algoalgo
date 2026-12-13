@@ -8,7 +8,8 @@ ADX_COMPAT_PREFIX (/api) a drop-in for Vestige's v4 API (adx.api.compat).
     WS   /v1/live                    a snapshot, then one event per block, and names
                                      for addresses as NFD lookups answer
                                      (adx.market.names); the page says hello, what it
-                                     watches and likes (adx.social)
+                                     watches and likes (adx.social), and chats
+                                     (adx.chat: one room, its last messages with hello)
     GET  /v1/assets/{id}/swaps       its latest swaps, with assets' and traders' names
     GET  /v1/assets/{id}/candles     OHLC + volume, in USD or ALGO (needs the database)
     GET  /v1/assets/window           the pond's day and week (needs the database)
@@ -46,6 +47,7 @@ from adx.ingest import Ingest
 from adx.market.enrich import Enricher
 from adx.market.live import window_view
 from adx.market.pairs import read_pair
+from adx.chat import Chat, PgChatStore, SqliteChatStore, Tickers
 from adx.social import Abuse, PgSocialStore, Social, SqliteSocialStore
 
 log = logging.getLogger(__name__)
@@ -55,7 +57,8 @@ MAX_CANDLES = 1000
 MAX_TS = 4_102_444_800   # 2100-01-01: candle times past it are a typo (or a probe)
 # The largest WebSocket message the server reads, after inflating (uvicorn's
 # default is 16 MiB, held until the last fragment arrives). The page's are
-# under 100 bytes; adx.social closes on anything over 512 characters.
+# under 100 bytes, a chat line under ~1.8 KB; adx.social closes on anything
+# over 2,048 characters.
 WS_MAX_BYTES = 4096
 # Seconds a send to a page may take before its socket is dropped.
 SEND_TIMEOUT = 20.0
@@ -155,6 +158,21 @@ def create_app(settings: Settings) -> FastAPI:
         app.state.social = social
         tasks = [asyncio.create_task(ingest.run(), name="ingest"),
                  asyncio.create_task(ingest.names.run(ingest.hub.publish), name="names")]
+        chat_store = None
+        app.state.chat = None
+        if settings.chat:
+            chat_store = (PgChatStore(store._pool) if store is not None
+                          else SqliteChatStore(settings.data_dir / "chat.sqlite3"))
+
+            def depth(a: int) -> float:
+                p = ingest.prices.price(a)
+                return p.depth_algo if p is not None else 0.0
+            chat = Chat(chat_store, publish=ingest.hub.publish,
+                        resolve=Tickers(ingest.assets.tickers, depth).resolve,
+                        admin_key=settings.chat_admin_key)
+            await chat.load()
+            social.chat = app.state.chat = chat
+            tasks.append(asyncio.create_task(chat.run(), name="chat"))
         # The compatible API's background reads: their own clients, so their
         # own daily caps (the follower's budget is untouched).
         enrich_clients = []
@@ -180,6 +198,8 @@ def create_app(settings: Settings) -> FastAPI:
             ingest.assets.save()
             await ingest.names.close()
             await social_store.close()
+            if chat_store is not None:
+                await chat_store.close()
             await algod.close()
             for client in enrich_clients:
                 await client.close()
@@ -279,6 +299,7 @@ def create_app(settings: Settings) -> FastAPI:
             "sockets_cut": GuardedWebSocket.cut,   # sent too much (adx.api.wsguard)
             "snapshot_builds": snap.builds,
             "online": app.state.social.online(),
+            "chat": app.state.chat.stats() if app.state.chat is not None else None,
             "uptime": int(time.time() - ing.started),
             "algo_usd": ing.prices.algo_usd,
             "db": ing.store is not None,

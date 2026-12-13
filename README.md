@@ -28,6 +28,7 @@ A live page: every Tinyman (V2 and V1.1), Pact and LiquiHog (STAMM) swap as it l
 - **Who's who**: an address with a name shows it instead of `ABCD…WXYZ`, in the tape, the coin page's trades, the toasts and the supporters list (`adx/market/names.py`, `web/src/components/Addr.tsx`). Four kinds, each styled its own way, the full address and the name's origin on hover: our curated labels (✓, each citing a public source, in `adx/market/labels.json`: nothing is guessed), accounts our code knows (Folks Finance's apps and reserve, xALGO staking, Tinyman's, Pact's and STAMM's apps, the HogSwap router, our donation address), DEX pools ("Tinyman ALGO/USDC pool"), and NFD names (`alice.algo`, only for addresses the NFD's owner verified; marked self-registered). NFD names are looked up on the server in the background (NFDomains' public API, 20 addresses a request, one request every 2 s at most, kept a day) and reach open pages as they come in.
 - **Prices in USD, ALGO, FOLKS, BTC, ETH or SOL**, switchable like on an exchange. Everything converts: prices, values, 1h/5m changes, sparklines and the pond's colors (over the hour, day or week). BTC is goBTC, ETH goETH, SOL Wrapped SOL, all priced from our own pools; the server takes their closes every block so there's always a rate (`DENOM_ASSETS` in `adx/market/live.py`, `web/src/lib/denom.ts`).
 - **People**: how many are watching live, and per coin who's watching it now, how many ever watched it (👁) and likes (♥, one per visitor). Clicking a coin follows it and opens a bar with its price, its hour, its watchers and a like button. Anonymous by design: the page makes a random id once (localStorage), the server keeps only a hash of it, and never IPs, cookies or names (`adx/social.py`).
+- **Chat**: one live room for everyone on the site, in a side panel on every page (the tab above Bookmarks, the header's "watching live" button, or Alt+C). `$HOG` in a message becomes a chip with the coin's live price, linking to its page (the server picks the coin when the message is sent: the listed one, then the deepest); Algorand addresses show by name, as on the tape. The chain's news runs between messages: whale trades, ARBs over $25, Folks liquidations, donations, transfers over $50k (the 🐋 button hides it). Anonymous like the rest: you're a handle made from your visitor id ("calm-otter-3f2a"). No links: a message with a URL, a domain or an IP address is refused, so the room can't carry phishing. One message every 3 s, 280 characters, a slur filter, three reports hide a message, and moderators (`ADX_CHAT_ADMIN_KEY`, typed once as `/mod <key>`) hide, mute or ban. Messages are kept 30 days (`adx/chat.py`, `web/src/lib/chat.ts`, `web/src/components/Chat.tsx`).
 - **Support**: a donation panel (QR code any Algorand wallet scans, with the amount filled in), the tally and recent supporters. Donations are read from the chain like everything else: each one runs in the tape and gets a toast with confetti in the block it lands in. Only ALGO and listed assets count. Shown only when `ADX_DONATION_ADDRESS` is set (and, in a production build, equals `NEXT_PUBLIC_DONATION_ADDRESS`: deploy/README.md).
 - **Unverified assets**: one that isn't on Tinyman's list shows its id after its ticker (`USDC #4242`) and an "unverified" mark. It stays out of the ticker band and the alerts, and its name is cleaned of control, bidi and zero-width characters.
 - **Visitors and humans a day**, for the "100 people a day before trading" bar: `GET /v1/social/stats`. A visitor counts as human once the page saw real input, or stayed visible and focused for 30 s.
@@ -41,7 +42,8 @@ algod (Nodely, blocks with apply data)
                  LiquiHog STAMM (transfers + its tiers' summed reserves in the global delta),
                  chain events: transfers, Folks liquidations, xALGO mint/burn (events.py)
   -> adx.market  pools from the swaps' own deltas, prices, trades, last-hour stats
-  -> adx.api     FastAPI: /v1/health, /v1/live/snapshot, WS /v1/live (people: adx.social),
+  -> adx.api     FastAPI: /v1/health, /v1/live/snapshot, WS /v1/live (people: adx.social,
+                 the chat: adx.chat),
                  /v1/assets/{id}/candles, /v1/assets/window, /v1/assets/table,
                  /v1/assets/sparks, /v1/social/stats;
                  /api/*: Vestige's v4 (compat.py)
@@ -90,7 +92,9 @@ Settings (env or a gitignored `.env` at the repo root, all optional):
 | `ADX_MAX_RATE` | `5`: requests a second to the block source at most (0: no limit); only catching up comes near it |
 | `ADX_WARM_START_SECONDS` | `1800` |
 | `ADX_API_PORT` | `8400` |
-| `ADX_DATA_DIR` | `./data` (without a database, also `social.sqlite3`: watchers, likes, visits, donations) |
+| `ADX_DATA_DIR` | `./data` (without a database, also `social.sqlite3`: watchers, likes, visits, donations; and `chat.sqlite3`) |
+| `ADX_CHAT` | on: the live chat. `0` turns it off |
+| `ADX_CHAT_ADMIN_KEY` | empty: nobody can moderate (reports still hide messages). A long random secret; a page that sends it (`/mod <key>` in the chat) can hide, mute and ban |
 | `ADX_DONATION_ADDRESS` | empty: no Support button. An Algorand address; payments to it are shown and tallied |
 | `ADX_NFD_NAMES` | on: NFD (.algo) names next to addresses, from api.nf.domains. `0` turns the lookups off |
 | `ADX_TRUST_PROXY` | off. Behind a reverse proxy, take the client IP from `X-Forwarded-For` (memory only: caps ids per IP a day) |
