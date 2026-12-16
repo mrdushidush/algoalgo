@@ -77,13 +77,10 @@ const SOURCE_LABEL: Record<string, string> = {
 /** The higher timeframes offered for an indicator that reads one. */
 const TIMEFRAMES = ["15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "1w"];
 
-/** Defaults of ours over TradeCanvas's (its files stay unchanged). The multi-timeframe MA's
- * 50 daily closes need 50 days of candles and our history starts 2026-12-03, so it showed
- * nothing: 20 four-hour closes (3.3 days) instead. Back to TradeCanvas's 1d × 50 once the
- * history is deep enough. */
-const OUR_DEFAULTS: Record<string, Record<string, TcValue>> = {
-  mtfma: { timeframe: "4h", period: 20 },
-};
+/** Defaults of ours over TradeCanvas's (its files stay unchanged). None now: the
+ * multi-timeframe MA had 20 four-hour closes while our history began 2026-12-03 (its 50
+ * daily closes showed nothing); with history from 2026-06-09 it is TradeCanvas's 1d × 50. */
+const OUR_DEFAULTS: Record<string, Record<string, TcValue>> = {};
 
 /** "fastPeriod" → "Fast period". */
 function words(k: string): string {

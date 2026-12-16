@@ -10,7 +10,7 @@
 //
 // Two sources:
 // - AlgoAlgo's API for an Algorand asset: 1m, 5m, 1h and 1d (15m and 4h are
-//   summed here), 1000 a request, from 2026-12-03 when its storage began.
+//   summed here), 1000 a request, from 2026-06-09, its first stored day.
 // - Hyperliquid for "hl:" markets: all six intervals native, but only the
 //   newest 5000 of each (1m reaches back ~3.5 days, 1h ~7 months, 1d years).
 
@@ -21,8 +21,9 @@ import { hlCoin, isHl, type MarketKey } from "@/lib/market";
 import { aggregate, apiInterval, mergeCandles, type Candle } from "./candles";
 import { unitParam, type Unit } from "./fmt";
 
-/** AlgoAlgo's storage began 2026-12-03 ~17:30 UTC: nothing to ask for before that day. */
-export const DATA_START = Date.UTC(2026, 11, 3) / 1000;
+/** AlgoAlgo's history begins 2026-06-09 14:12 UTC (rounds before 2026-12-03 17:30 UTC were
+ * rebuilt from an indexer's records): nothing to ask for before that day. */
+export const DATA_START = Date.UTC(2026, 5, 9) / 1000;
 
 /** The most candles one request returns. */
 const maxPage = (sym: MarketKey) => (isHl(sym) ? HL_KEEP : 1000);

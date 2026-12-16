@@ -16,7 +16,7 @@ priced asset can denominate. USDC is taken as $1. Where we differ:
   last trade's execution price (Vestige's include the 0.3% fee);
 - confidence = d / (d + 1000), d = the ALGO-equivalent on the far side of
   the pool that sets the price (1 for ALGO and USDC);
-- history starts 2026-12-03 17:30 UTC; venues are Tinyman 1.1 and 2 and
+- history starts 2026-06-09 14:12 UTC; venues are Tinyman 1.1 and 2 and
   Pact (constant product, StableSwap);
 - rank orders by TVL; circulating supply is the total less what the
   reserve holds, market cap that x price, 0 past 1000x the asset's TVL

@@ -51,8 +51,8 @@ export function aggregate(rows: Candle[], step: number): Candle[] {
 }
 
 /** Every bucket from the first candle to the last, gaps flat at the close before.
- * Nothing before the first candle: we may hold no data there (storage began
- * 12-03 17:30 UTC), and a flat line would draw prices nobody saw. */
+ * Nothing before the first candle: we may hold no data there (history begins
+ * 2026-06-09 14:12 UTC), and a flat line would draw prices nobody saw. */
 export function fillGaps(rows: Candle[], step: number): Candle[] {
   if (!rows.length) return [];
   const out: Candle[] = [];

@@ -11,7 +11,7 @@ const TEXT = `# AlgoAlgo
 
 > A live explorer for Algorand's decentralized exchanges: every swap on Tinyman, Pact and LiquiHog as each block lands (about every 3 seconds), with prices, charts, volume, TVL and market caps for every Algorand Standard Asset (ASA). Free, no sign-up, no wallet.
 
-AlgoAlgo reads every block of Algorand mainnet itself. A coin's price is the mid of its deepest pool after each block, in ALGO and in USD (USDC taken as $1). Its stored history starts on 2026-12-03.
+AlgoAlgo reads every block of Algorand mainnet itself. A coin's price is the mid of its deepest pool after each block, in ALGO and in USD (USDC taken as $1). Its stored history starts on 2026-06-09.
 
 ## Pages
 
