@@ -55,12 +55,14 @@ class Backfill:
             self.assets.load_rows(await self.store.load_assets())
             self._ready = True
 
-    async def _seed_pools(self, start: int) -> None:
-        """The pool book as it stood before `start`, from stored swaps."""
+    async def _seed_pools(self, start: int, ts: int | None = None) -> None:
+        """The pool book as it stood before `start`, from stored swaps.
+        `ts`, the block time of `start` if known, starts each pool's search
+        there instead of at its newest swap (far quicker far back)."""
         self.pools.pools.clear()
         self.pools.by_asset.clear()
         stored = await self.store.load_pools()
-        before =await self.store.pools_before([p.address for p in stored], start)
+        before = await self.store.pools_before([p.address for p in stored], start, ts)
         for p in stored:
             prior = before.get(p.address)
             if prior is None:
@@ -227,7 +229,7 @@ async def replay(store: Store, first: int, last: int, chunk: int = 2000, whole: 
     every fAsset 50% high on 12-04/05)."""
     bf = Backfill(None, store)   # its pool book and prices; nothing is read from algod
     bf.assets.load_rows(await store.load_assets())
-    await bf._seed_pools(first)
+    await bf._seed_pools(first, await store.block_ts(first))
     # (round, address, protocol, app, reserves, their round): seeded into
     # the book before the swaps of the blocks after `round`.
     events: list[tuple[int, str, int, int, dict[int, int], int]] = []

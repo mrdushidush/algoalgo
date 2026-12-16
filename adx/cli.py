@@ -1,4 +1,4 @@
-"""adx serve | tail | backfill | ticks | gaps | db
+"""adx serve | tail | backfill | history | ticks | gaps | db
 
     adx serve      ingest + API in one process (dev): http://127.0.0.1:8400
     adx tail       the live trade tape in the terminal (no API, no database)
@@ -8,6 +8,9 @@
                    --update puts units and lockup on stored ticks without them
                    (once, after the deploy that added those columns);
                    --heal prices stored rounds again with the current code
+    adx history    past rounds from the indexer, only the DEX txns (~10x less
+                   than blocks): fetch (to disk, resumable), check (against
+                   stored rounds, writes nothing), import
     adx gaps       runs of rounds missing between stored ones
     adx db         what is stored: rounds, swaps, pools, cursors, size
 """
@@ -161,6 +164,83 @@ def _backfill(args) -> None:
     _store_cmd(run)
 
 
+def _history(args) -> None:
+    """adx history fetch | check | import (adx.history)."""
+    from pathlib import Path
+
+    from adx.backfill import ROUNDS_PER_DAY
+    from adx.chain.algod import Algod, Usage
+    from adx.db.store import Store
+    from adx.history import HISTORY, Archive, check, import_rounds, pool_addresses
+
+    archive = Archive(Path(args.dir) if args.dir else settings.data_dir / "history")
+
+    async def rounds(store) -> tuple[int, int]:
+        if args.days:
+            b = await store.bounds() if store is not None else None
+            if b is None:
+                sys.exit("--days needs the database (ADX_DSN): it counts back from the oldest "
+                         "stored round")
+            last = b.first - 1
+            return last - int(args.days * ROUNDS_PER_DAY) + 1, last
+        if args.from_round and args.to_round:
+            return args.from_round, args.to_round
+        if archive.manifest:
+            return archive.first, archive.last
+        sys.exit("pass --days N, or --from R --to R")
+
+    async def main():
+        # Only the import writes; fetch and check read. None of them migrates:
+        # the schema is the server app's.
+        store = (await Store.open(settings.dsn, read_only=args.step != "import", migrate=False)
+                 if settings.dsn else None)
+        try:
+            if args.step == "fetch":
+                idx = Algod(settings.indexer_url, usage=Usage(
+                    args.max_requests, int(args.max_gb * 1e9)), max_rate=args.rate)
+                try:
+                    first, last = await rounds(store)
+                    if not archive.manifest:
+                        if store is None:
+                            logging.warning("no database (ADX_DSN): Tinyman V1.1 pools are "
+                                            "only those the database would list")
+                        archive.plan(first, last, await pool_addresses(idx, store))
+                    else:
+                        archive.plan(first, last, [])
+                    await archive.fetch(idx, args.concurrency)
+                finally:
+                    await idx.close()
+                return
+            if store is None:
+                sys.exit("ADX_DSN is not set (env or .env)")
+            algod = Algod(settings.algod_url, settings.algod_token, usage=Usage(
+                settings.daily_requests, int(settings.daily_gb * 1e9)), max_rate=settings.max_rate)
+            try:
+                if args.step == "check":
+                    lo, hi = await rounds(store)
+                    await check(archive, store, algod, lo, hi, warm=args.warm)
+                else:
+                    name = args.cursor or HISTORY
+                    cur = await store.cursor(name)
+                    if not (args.days or args.from_round) and cur and cur.target \
+                            and cur.round < cur.target:
+                        lo, hi = cur.round + 1, cur.target      # resume
+                    else:
+                        lo, hi = await rounds(store)
+                    await import_rounds(archive, store, algod, lo, hi, duty=args.duty,
+                                        cursor=name, warm=args.warm)
+            finally:
+                await algod.close()
+        finally:
+            if store is not None:
+                await store.close()
+
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
+
+
 def _ticks(args) -> None:
     from adx.backfill import derive_ticks
 
@@ -253,6 +333,28 @@ def main() -> None:
     b.add_argument("--gaps", action="store_true", help="fill the gaps in stored rounds")
     b.add_argument("--concurrency", type=int, help="blocks fetched at once")
     b.set_defaults(func=_backfill)
+    h = sub.add_parser("history", help="past rounds from the indexer: only the DEX txns "
+                                       "(fetch to disk, check against stored rounds, import)")
+    h.add_argument("step", choices=("fetch", "check", "import"))
+    h.add_argument("--days", type=float, help="this many days before the oldest stored round")
+    h.add_argument("--from", dest="from_round", type=int)
+    h.add_argument("--to", dest="to_round", type=int)
+    h.add_argument("--dir", help="the archive (default: DATA_DIR/history); one range each")
+    h.add_argument("--concurrency", type=int, default=8, help="fetch: searches at once")
+    h.add_argument("--rate", type=float, default=10.0, help="fetch: requests a second at most")
+    h.add_argument("--max-gb", type=float, default=4.0,
+                   help="fetch: GB a UTC day at most (as received, compressed)")
+    h.add_argument("--max-requests", type=int, default=150_000, help="fetch: requests a UTC day")
+    h.add_argument("--duty", type=float, default=0.5,
+                   help="import: the share of the time the database spends on its writes at "
+                        "most (the live app writes there too)")
+    h.add_argument("--cursor", help="import: the progress cursor (default 'history'); one per "
+                                    "part when several imports run at once over parts")
+    h.add_argument("--warm", type=int, default=0,
+                   help="import, check: rounds before --from run through first (not written or "
+                        "compared), so prices stand at its start as they did (for a part "
+                        "after the first)")
+    h.set_defaults(func=_history)
     k = sub.add_parser("ticks", help="derive ticks (candles) for stored rounds, from the database")
     k.add_argument("--from", dest="from_round", type=int, help="default: the first stored round")
     k.add_argument("--to", dest="to_round", type=int,

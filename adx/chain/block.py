@@ -8,6 +8,7 @@ can be), hence surrogateescape, and `as_bytes` to get them back.
 
 from base64 import b64encode
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Iterator
 
 import msgpack
@@ -31,7 +32,14 @@ def as_bytes(v) -> bytes:
 
 def addr(v) -> str:
     """An address field (32 raw bytes) as its base32 form."""
-    return encoding.encode_address(as_bytes(v))
+    return _encode_address(as_bytes(v))
+
+
+@lru_cache(maxsize=1 << 16)
+def _encode_address(b: bytes) -> str:
+    # Cached: each encode computes a SHA-512/256 checksum (~11 us), and a
+    # block names the same pools, apps and traders over and over.
+    return encoding.encode_address(b)
 
 
 def b64(v) -> str:
@@ -72,6 +80,11 @@ def walk(block: dict, prev_counter: int | None = None) -> Iterator[TxnRef]:
     prev_counter: the previous block's "tc". Without it, the counter is
     worked back from this block's own "tc" and its txn count, which is the
     same number.
+
+    A block rebuilt from the indexer (adx.chain.indexed) holds only some of
+    the round's txns: each top-level one carries its counter ("_n") and a
+    stand-in for its payset position ("_i"), and siblings are the txns the
+    rebuilt payset holds.
     """
     hdr = block.get("block", block)
     payset = hdr.get("txns") or []
@@ -80,11 +93,14 @@ def walk(block: dict, prev_counter: int | None = None) -> Iterator[TxnRef]:
     n = prev_counter
     for i, st in enumerate(payset):
         top = st.get("txn", {})
+        if "_n" in st:
+            n = st["_n"] - 1
+        top_index = st.get("_i", i)
         stack = [(st, payset, i, 0)]
         while stack:
             cur, sibs, pos, depth = stack.pop()
             n += 1
-            yield TxnRef(cur, n, i, top, sibs, pos, depth)
+            yield TxnRef(cur, n, top_index, top, sibs, pos, depth)
             inner = (cur.get("dt") or {}).get("itx") or []
             for j in range(len(inner) - 1, -1, -1):
                 stack.append((inner[j], inner, j, depth + 1))

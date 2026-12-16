@@ -86,14 +86,20 @@ class Store:
         self.reader = reader or pool
 
     @classmethod
-    async def open(cls, dsn: str, max_size: int = 4) -> "Store":
+    async def open(cls, dsn: str, max_size: int = 4, read_only: bool = False,
+                   migrate: bool = True) -> "Store":
+        """`read_only`: no migration, and every session refuses writes (a
+        check run against a live database from elsewhere). `migrate=False`:
+        the schema is left as the server's app made it (a writer elsewhere)."""
+        ro = {"default_transaction_read_only": "on"} if read_only else {}
         pool = await asyncpg.create_pool(dsn, min_size=1, max_size=max_size,
-                                         command_timeout=120)
+                                         command_timeout=120, server_settings=ro or None)
         reader = await asyncpg.create_pool(
             dsn, min_size=0, max_size=cls.READERS, command_timeout=10,
-            server_settings={"statement_timeout": str(cls.READ_TIMEOUT_MS)})
+            server_settings={"statement_timeout": str(cls.READ_TIMEOUT_MS), **ro})
         store = cls(pool, reader)
-        await store.migrate()
+        if migrate and not read_only:
+            await store.migrate()
         return store
 
     async def close(self) -> None:
@@ -464,9 +470,16 @@ class Store:
         return None if ts is None else int(ts.timestamp())
 
     async def block_span(self, first: int, last: int) -> tuple[int, int] | None:
-        """(first, last) block times of the rounds stored in first..last."""
+        """(first, last) block times of the rounds stored in first..last.
+        A block's time never goes below the one before it, so these are the
+        times of the first and last stored rounds, found on the round key:
+        min(ts)/max(ts) walked the ts index from the oldest block instead
+        (6 s a call once months of history were stored)."""
         r = await self._pool.fetchrow(
-            "SELECT min(ts), max(ts) FROM blocks WHERE round BETWEEN $1 AND $2", first, last)
+            """SELECT (SELECT ts FROM blocks WHERE round BETWEEN $1 AND $2
+                       ORDER BY round LIMIT 1),
+                      (SELECT ts FROM blocks WHERE round BETWEEN $1 AND $2
+                       ORDER BY round DESC LIMIT 1)""", first, last)
         if r[0] is None:
             return None
         return int(r[0].timestamp()), int(r[1].timestamp())
@@ -490,6 +503,24 @@ class Store:
             """SELECT * FROM swaps WHERE ts BETWEEN $1 AND $2 AND round BETWEEN $3 AND $4
                ORDER BY txn_offset""", _dt(ts_first), _dt(ts_last), first, last)
         return [_swap(r) for r in rows]
+
+    async def swap_usd_between(self, first: int, last: int, ts_first: int,
+                               ts_last: int) -> dict[int, float | None]:
+        """Stored swaps of rounds first..last: {txn offset: USD value}."""
+        rows = await self._pool.fetch(
+            """SELECT txn_offset, usd FROM swaps
+               WHERE ts BETWEEN $1 AND $2 AND round BETWEEN $3 AND $4""",
+            _dt(ts_first), _dt(ts_last), first, last)
+        return {r["txn_offset"]: r["usd"] for r in rows}
+
+    async def ticks_between(self, first: int, last: int, ts_first: int,
+                            ts_last: int) -> list[tuple[int, int, float]]:
+        """Stored ticks of rounds first..last as (round, asset, USD price)."""
+        rows = await self._pool.fetch(
+            """SELECT round, asset, usd FROM ticks
+               WHERE ts BETWEEN $1 AND $2 AND round BETWEEN $3 AND $4""",
+            _dt(ts_first), _dt(ts_last), first, last)
+        return [(r["round"], r["asset"], r["usd"]) for r in rows]
 
     async def candles(self, asset: int, interval: int, start: int, end: int,
                       in_algo: bool = False) -> list[dict]:

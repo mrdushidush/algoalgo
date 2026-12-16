@@ -61,7 +61,11 @@ class Processor:
         self.prices = prices
 
     async def process(self, rnd: int, raw: bytes) -> BlockData:
-        blk = unpack_block(raw)
+        return await self.process_block(rnd, unpack_block(raw))
+
+    async def process_block(self, rnd: int, blk: dict, txns: int | None = None) -> BlockData:
+        """A decoded block. `txns`: its top-level txn count, when its payset
+        isn't the whole block (one rebuilt from the indexer: 0, not known)."""
         hdr = blk.get("block", {})
         swaps = []
         for s in swaps_in_block(blk):
@@ -91,7 +95,7 @@ class Processor:
         return BlockData(
             round=rnd,
             ts=hdr.get("ts", 0),
-            txns=len(hdr.get("txns") or []),
+            txns=len(hdr.get("txns") or []) if txns is None else txns,
             tc=hdr.get("tc", 0),
             swaps=swaps,
             usd=usd,

@@ -222,6 +222,45 @@ python -m adx.cli backfill            # resume the saved job
 python -m adx.cli backfill --gaps     # fill holes (e.g. after a long stop)
 ```
 
+## History from the indexer
+
+`adx history` stores the same rows from the indexer's answers instead of whole blocks: the block
+headers (each round's time and txn counter), every call to the Tinyman V2 validator, and every
+txn touching another venue's pool (Tinyman V1.1, Pact, STAMM). `adx/chain/indexed.py` rebuilds a
+block from them for the same decoders, so it is a small fraction of the download (see the
+numbers below). Run it from a machine that doesn't share the server's IP, against the database
+through the tunnel:
+
+```
+python -m adx.cli history fetch --days 90 --dir data/history-90d   # to disk; again to go on
+python -m adx.cli history check --from R --to R --dir data/...     # stored rounds: writes nothing
+python -m adx.cli history import --dir data/history-90d            # again to resume
+```
+
+- **fetch** pages each search over the whole range into an archive on disk (gzip JSON lines,
+  5,000 rounds a file) and saves each search's next page in its `manifest.json`: a stopped fetch
+  goes on from there. It caps itself at `--max-gb` (4) and `--max-requests` (150k) a UTC day, at
+  `--rate` (10) requests a second. With `ADX_DSN` it opens the database read-only for the pool
+  list.
+- **check** rebuilds rounds the database already holds and compares every swap with the stored
+  one (all fields but `top_index`) and each asset's last price of every hour with the stored
+  ticks. Read-only.
+- **import** writes as a backfill does, under the `history` cursor, resting after each write as
+  long as it took (`--duty` 0.5: the live app writes the same database). Afterwards, move the page's
+  `DATA_START` (`web/src/lib/useCandles.ts`) and the docs' "history starts" line.
+- **Parts at once** (`--from/--to`, a `--cursor` each, `--warm` rounds run through unwritten
+  before each part's start) are several times faster, but a part's pool book starts from what the
+  others have stored by then: a thin pool whose last swap before the part is older than its warm-up
+  is missing, and its assets are priced wrong or not at all near the part's start (one six-month
+  import in 11 parts: swaps all identical, but 26k swap values and some thin assets' closes off,
+  up to 13×). After the last part, price the whole range again in time order from the stored swaps
+  (`backfill.replay(..., whole=False)` + `Store.replace_ticks`, then refresh the candles), and
+  `check` a window after each part's start. One import alone needs none of this.
+- **What differs from a block backfill:** `top_index` is the intra-round offset (it counts inner
+  txns), and the blocks' `txns` is 0 (not known). A pool of the other venues that no search lists
+  is missed: one gone before the database's first round that neither Pact's nor STAMM's factories
+  made.
+
 ## Candles
 
 Every stored round writes a tick per asset it traded; TimescaleDB's continuous aggregates
