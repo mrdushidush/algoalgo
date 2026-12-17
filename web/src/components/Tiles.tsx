@@ -38,7 +38,7 @@ export function Tile({
       <span className="tile-icon" aria-hidden>
         {icon}
       </span>
-      <span className="label">{label}</span>
+      <span className="label" title={label}>{label}</span>
       <span className="value num">{shown != null ? fmt(shown) : "—"}</span>
       {sub != null && <span className="sub">{sub}</span>}
     </div>

@@ -1,11 +1,13 @@
-// A 1-hour sparkline: 2px line in the accent hue, a wash under it, an end
-// dot. The value it ends on is printed beside it by the caller.
+// A 1-hour sparkline: a 2px line, a wash under it, an end dot. The value it
+// ends on is printed beside it by the caller. Without a stroke it takes its
+// direction's color (up or down, ink when flat), as on Vestige: a line in
+// the green accent would read as "up" whichever way it went.
 
 export function Sparkline({
   values,
   width = 96,
   height = 28,
-  stroke = "var(--accent)",
+  stroke,
 }: {
   values: (number | null)[];
   width?: number;
@@ -29,6 +31,7 @@ export function Sparkline({
   const y = (v: number) => pad + (1 - (v - lo) / (hi - lo)) * (height - pad * 2);
   const d = pts.map(([i, v], k) => `${k ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
   const last = pts[pts.length - 1];
+  if (!stroke) stroke = last[1] > pts[0][1] ? "var(--up)" : last[1] < pts[0][1] ? "var(--down)" : "var(--ink-2)";
   const area = `${d}L${x(last[0]).toFixed(1)},${height}L${x(pts[0][0]).toFixed(1)},${height}Z`;
   return (
     <svg width={width} height={height} aria-hidden style={{ overflow: "visible", display: "block" }}>

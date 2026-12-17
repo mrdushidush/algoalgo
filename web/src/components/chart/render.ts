@@ -14,6 +14,7 @@ import { tcTheme, tcViewport } from "@/lib/chart/tc";
 import { renderTc, tcFrame, tcSegments, warnOnce, type TcFrame } from "@/lib/chart/tcdraw";
 import { logTicks, niceTicks, timeTicks } from "@/lib/chart/scale";
 import { withUnit, type Unit } from "@/lib/chart/fmt";
+import { faces } from "@/lib/faces";
 import { fmtAmount, fmtUsd } from "@/lib/format";
 
 export type PaneKind = "price" | IndKey;
@@ -114,9 +115,10 @@ export function readColors(): Colors {
   };
 }
 
-const FONT = "11px system-ui, -apple-system, 'Segoe UI', sans-serif";
-const FONT_B = "600 11px system-ui, -apple-system, 'Segoe UI', sans-serif";
-const FONT_S = "500 10px ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace";
+// Axis, legend and label text, in the page's mono (lib/faces.ts).
+const FONT = () => `11px ${faces().mono}`;
+const FONT_B = () => `600 11px ${faces().mono}`;
+const FONT_S = () => `500 10px ${faces().mono}`;
 
 export function fmtSmall(v: number): string {
   if (!isFinite(v)) return "—";
@@ -162,7 +164,7 @@ export function fmtVal(fmt: ValFmt | undefined, v: number, s: Pick<Scene, "unit"
 export function drawChart(ctx: CanvasRenderingContext2D, g: Geo, s: Scene, c: Colors) {
   const { rows } = s;
   ctx.clearRect(0, 0, g.w, g.h);
-  ctx.font = FONT;
+  ctx.font = FONT();
   ctx.lineWidth = 1;
   ctx.setLineDash([]);
   if (!rows.length) return;
@@ -578,7 +580,7 @@ function drawHighLow(ctx: CanvasRenderingContext2D, g: Geo, s: Scene, c: Colors)
     }
   }
   if (hiI < 0 || hi === lo) return;
-  ctx.font = FONT;
+  ctx.font = FONT();
   ctx.fillStyle = c.ink2;
   ctx.strokeStyle = c.ink3;
   ctx.textBaseline = "middle";
@@ -782,7 +784,7 @@ function drawDrawing(ctx: CanvasRenderingContext2D, g: Geo, s: Scene, d: Drawing
       ctx.fillRect(x0, Math.min(y382, y618), x1 - x0, Math.abs(y618 - y382));
       ctx.globalAlpha = 1;
       ctx.lineWidth = selected ? 2 : 1;
-      ctx.font = FONT;
+      ctx.font = FONT();
       ctx.textBaseline = "bottom";
       ctx.textAlign = "left";
       for (const k of FIB_LEVELS) {
@@ -830,7 +832,7 @@ function drawVlines(ctx: CanvasRenderingContext2D, g: Geo, s: Scene, c: Colors) 
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.lineWidth = 1;
-    ctx.font = FONT_B;
+    ctx.font = FONT_B();
     const text = fullTime(d.a.t - g.step / 2, g.step < 86400 ? 60 : g.step);
     const tw = ctx.measureText(text).width + 12;
     const tx = Math.max(0, Math.min(g.plotW - tw, x - tw / 2));
@@ -841,7 +843,7 @@ function drawVlines(ctx: CanvasRenderingContext2D, g: Geo, s: Scene, c: Colors) 
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText(text, tx + 6, g.axisY + 11.5);
-    ctx.font = FONT;
+    ctx.font = FONT();
   }
 }
 
@@ -866,7 +868,7 @@ function drawMeasure(ctx: CanvasRenderingContext2D, g: Geo, m: { a: Pt; b: Pt },
   const bars = Math.round((m.b.t - m.a.t) / g.step);
   const secs = Math.abs(m.b.t - m.a.t);
   const text = `${upMove ? "▲" : "▼"} ${pct >= 0 ? "+" : "−"}${Math.abs(pct * 100).toFixed(2)}%  ·  ${Math.abs(bars)} bars, ${dur(secs)}`;
-  ctx.font = FONT_B;
+  ctx.font = FONT_B();
   const tw = ctx.measureText(text).width + 14;
   let x = bx + 8, y = by + (upMove ? -26 : 8);
   if (x + tw > g.plotW - 4) x = bx - tw - 8;
@@ -880,7 +882,7 @@ function drawMeasure(ctx: CanvasRenderingContext2D, g: Geo, m: { a: Pt; b: Pt },
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   ctx.fillText(text, x + 7, y + 10.5);
-  ctx.font = FONT;
+  ctx.font = FONT();
 }
 
 function dur(secs: number): string {
@@ -1035,7 +1037,7 @@ function drawCrosshair(ctx: CanvasRenderingContext2D, g: Geo, s: Scene, c: Color
   ctx.setLineDash([]);
   // The time, on the time axis.
   const t = s.rows[hv.i].t;
-  ctx.font = FONT_B;
+  ctx.font = FONT_B();
   const text = fullTime(t, g.step);
   const tw = ctx.measureText(text).width + 12;
   const tx = Math.max(0, Math.min(g.plotW - tw, x - tw / 2));
@@ -1046,7 +1048,7 @@ function drawCrosshair(ctx: CanvasRenderingContext2D, g: Geo, s: Scene, c: Color
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   ctx.fillText(text, tx + 6, g.axisY + 11.5);
-  ctx.font = FONT;
+  ctx.font = FONT();
   if (s.kind === "line" || s.kind === "area") {
     ctx.beginPath();
     ctx.arc(x, g.yOf(s.rows[hv.i].c), 4, 0, Math.PI * 2);
@@ -1074,12 +1076,12 @@ export function inkOn(bg: string): string {
 }
 
 export function tag(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, bg: string, fg: string, sub?: string) {
-  ctx.font = FONT_B;
+  ctx.font = FONT_B();
   let tw = ctx.measureText(text).width;
   if (sub) {
-    ctx.font = FONT_S;
+    ctx.font = FONT_S();
     tw = Math.max(tw, ctx.measureText(sub).width);
-    ctx.font = FONT_B;
+    ctx.font = FONT_B();
   }
   ctx.fillStyle = bg;
   roundRect(ctx, x, y - 9, tw + 12, sub ? 30 : 18, 4);
@@ -1089,12 +1091,12 @@ export function tag(ctx: CanvasRenderingContext2D, text: string, x: number, y: n
   ctx.textBaseline = "middle";
   ctx.fillText(text, x + 6, y + 0.5);
   if (sub) {
-    ctx.font = FONT_S;
+    ctx.font = FONT_S();
     ctx.globalAlpha = 0.85;
     ctx.fillText(sub, x + 6, y + 13);
     ctx.globalAlpha = 1;
   }
-  ctx.font = FONT;
+  ctx.font = FONT();
 }
 
 export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {

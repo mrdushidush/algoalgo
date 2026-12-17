@@ -274,14 +274,16 @@ export function AssetTable({ page = false }: { page?: boolean }) {
                   <td className={`num muted ${optCls(COLS[0])}`}>{s.r.rank}</td>
                   <td>
                     <div className="asset">
-                      <AssetIcon meta={s.m} id={id} size={26} />
-                      <span className="asa-tk">
-                        <Link href={href} onClick={(e) => e.stopPropagation()}>
-                          <b>{tickerOf(s.m, id)}</b>
-                        </Link>
-                        <Unverified m={s.m} />
+                      <AssetIcon meta={s.m} id={id} size={28} />
+                      <span className="asset-txt">
+                        <span className="asa-tk">
+                          <Link href={href} onClick={(e) => e.stopPropagation()}>
+                            <b>{tickerOf(s.m, id)}</b>
+                          </Link>
+                          <Unverified m={s.m} />
+                        </span>
+                        <span className="name">{s.m?.name}</span>
                       </span>
-                      <span className="name">{s.m?.name}</span>
                     </div>
                   </td>
                   <td>

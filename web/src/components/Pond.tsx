@@ -19,6 +19,7 @@ import { forceCollide, forceManyBody, forceSimulation, forceX, forceY, type Simu
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Candle } from "@/lib/chart/candles";
 import { coinHref } from "@/lib/coin";
+import { faces, facesGen } from "@/lib/faces";
 import { currentDenom, fmtPx, fmtVal, sparkIn, USD, useDenom, type Denom } from "@/lib/denom";
 import { fmtPct, fmtInt, fmtAmount, tickerOf } from "@/lib/format";
 import { avatarStops, initials, logoImage } from "@/lib/logos";
@@ -491,7 +492,7 @@ export function Pond() {
         const x = n.x! + f.dx;
         const y = n.y! - n.r - 6 - age * 34;
         ctx.globalAlpha = age < 0.15 ? age / 0.15 : 1 - (age - 0.15) / 0.85;
-        ctx.font = "600 12px system-ui, sans-serif";
+        ctx.font = `600 12px ${faces().sans}`;
         const tw = ctx.measureText(f.text).width;
         const gw = 12;
         const bx = x - (tw + gw + 12) / 2;
@@ -885,15 +886,15 @@ function layout(
 ): Layout {
   const lr = n.lr ?? n.r;
   const pct = lr >= PCT_MIN && c != null ? `${c > 0 ? "▲" : c < 0 ? "▼" : ""} ${fmtPct(c)}` : "";
-  const key = `${lr}|${label}|${ini}|${pct}|${avatar}|${dpr}`;
+  const key = `${lr}|${label}|${ini}|${pct}|${avatar}|${dpr}|${facesGen()}`;
   if (n.lay?.key === key) return n.lay;
   let fs = Math.round(clamp(lr * 0.3, 10, 22));
   let ticker = lr >= LABEL_MIN;
   if (ticker) {
-    ctx.font = `700 ${fs}px system-ui, sans-serif`;
+    ctx.font = `700 ${fs}px ${faces().sans}`;
     while (ctx.measureText(label).width > lr * 1.5 && fs > 9) {
       fs -= 1;
-      ctx.font = `700 ${fs}px system-ui, sans-serif`;
+      ctx.font = `700 ${fs}px ${faces().sans}`;
     }
     ticker = ctx.measureText(label).width <= lr * 1.5;
   }
@@ -922,10 +923,10 @@ function labelSprite(lay: Layout, lr: number, label: string, ini: string, dpr: n
   const lines: { text: string; font: string; y: number; size: number }[] = [];
   if (lay.ticker) {
     const ty = lr * (lay.pct ? 0.3 : 0.45);
-    lines.push({ text: label, font: `700 ${lay.fs}px system-ui, sans-serif`, y: ty, size: lay.fs });
-    if (lay.pct) lines.push({ text: lay.pct, font: `600 ${lay.ps}px system-ui, sans-serif`, y: ty + lay.fs * 0.55 + lay.ps * 0.6, size: lay.ps });
+    lines.push({ text: label, font: `700 ${lay.fs}px ${faces().sans}`, y: ty, size: lay.fs });
+    if (lay.pct) lines.push({ text: lay.pct, font: `600 ${lay.ps}px ${faces().sans}`, y: ty + lay.fs * 0.55 + lay.ps * 0.6, size: lay.ps });
   } else if (lay.initials) {
-    lines.push({ text: ini, font: `700 ${lay.initials}px system-ui, sans-serif`, y: 0.5, size: lay.initials });
+    lines.push({ text: ini, font: `700 ${lay.initials}px ${faces().sans}`, y: 0.5, size: lay.initials });
   }
   if (!lines.length) return null;
   const img = document.createElement("canvas");

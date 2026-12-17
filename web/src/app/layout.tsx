@@ -1,6 +1,12 @@
 import type { Metadata, Viewport } from "next";
+import { JetBrains_Mono, Space_Grotesk } from "next/font/google";
 import { SITE_DESCRIPTION, SITE_URL } from "@/lib/site";
 import "./globals.css";
+
+// The two faces (both SIL OFL), fetched at build time and served from the
+// site itself: Space Grotesk for words, JetBrains Mono for numbers and labels.
+const sans = Space_Grotesk({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-sans", display: "swap" });
+const mono = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], variable: "--font-mono", display: "swap" });
 
 // The name, then what it is, so a search for "Algorand DEX" still finds it.
 const TITLE = "AlgoAlgo: Algorand DEX, live";
@@ -25,8 +31,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0a0b0d" },
-    { media: "(prefers-color-scheme: light)", color: "#f4f4f6" },
+    { media: "(prefers-color-scheme: dark)", color: "#050806" },
+    { media: "(prefers-color-scheme: light)", color: "#ecebe3" },
   ],
 };
 
@@ -37,7 +43,7 @@ const themeScript = `try{var p=JSON.parse(localStorage.getItem("adx.prefs")||"{}
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>

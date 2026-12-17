@@ -4,6 +4,8 @@
 // sells down); ECG paper scrolls under it; a glowing pen leads it and flares
 // on each beat; the newest beat's size floats above its peak for 5 s.
 
+import { faces } from "./faces";
+
 // The PQRST complex: [center ms, width ms, amplitude], R = 1.
 const WAVE: [number, number, number][] = [
   [60, 28, 0.1],
@@ -96,7 +98,7 @@ export function drawEcg<B extends EcgBeat>(ctx: CanvasRenderingContext2D, f: Ecg
   ctx.globalAlpha = 1;
 
   // Labels under each beat; a crosshair on the hovered one.
-  ctx.font = "500 10px system-ui, sans-serif";
+  ctx.font = `500 10px ${faces().mono}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
   for (const b of beats) {
@@ -150,7 +152,7 @@ export function drawEcg<B extends EcgBeat>(ctx: CanvasRenderingContext2D, f: Ecg
     const x = w - head - (age - R_AT) * speed;
     const text = age > R_AT && age < 5000 && x > 60 ? f.top(nb) : null;
     if (text) {
-      ctx.font = "600 11px system-ui, sans-serif";
+      ctx.font = `600 11px ${faces().mono}`;
       const tw = ctx.measureText(text).width + 14;
       const y = Math.max(12, mid - nb.a * up - 16);
       ctx.globalAlpha = age < 400 ? (age - R_AT) / (400 - R_AT) : age > 4200 ? (5000 - age) / 800 : 1;

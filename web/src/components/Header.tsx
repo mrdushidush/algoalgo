@@ -86,7 +86,7 @@ export function Header({ section }: { section: PageSection }) {
       <div className="header-row">
         <Link href="/" className="brand" title="Home: the whole market, live">
           <BrandMark beat={beat} />
-          AlgoAlgo <span className="tag live-tag">LIVE</span>
+          <span className="brand-word">AlgoAlgo</span> <span className="tag live-tag">LIVE</span>
         </Link>
         <div className="algo-hero">
           <AssetIcon meta={meta[0]} id={0} size={34} className="algo-logo" />
@@ -126,25 +126,21 @@ export function Header({ section }: { section: PageSection }) {
   );
 }
 
-/** Our mark: a pulse line on a rounded tile; it jumps on every block. */
+/** Our mark: a phosphor pulse line in a terminal frame with HUD corners;
+ *  it jumps on every block. */
 function BrandMark({ beat }: { beat: boolean }) {
   return (
     <svg className={`brand-mark ${beat ? "beat" : ""}`} width="30" height="30" viewBox="0 0 30 30" aria-hidden>
-      <defs>
-        <linearGradient id="bm" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="var(--accent)" />
-          <stop offset="1" stopColor="var(--arb)" />
-        </linearGradient>
-      </defs>
-      <rect width="30" height="30" rx="8" fill="url(#bm)" />
+      <rect x="0.5" y="0.5" width="29" height="29" rx="3" fill="var(--surface)" stroke="color-mix(in srgb, var(--accent) 40%, transparent)" />
+      <path d="M1 8V1h7M29 22v7h-7" fill="none" stroke="var(--accent)" strokeWidth="1.6" />
       <path
         className="brand-pulse"
         d="M4 16h5l2.2-4.5 3.4 10 3.2-13 2.4 7.5H26"
         fill="none"
-        stroke="#fff"
+        stroke="var(--accent)"
         strokeWidth="2.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
       />
     </svg>
   );

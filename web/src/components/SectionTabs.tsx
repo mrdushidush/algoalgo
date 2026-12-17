@@ -151,14 +151,14 @@ function SectionIcon({ k }: { k: TabKey }) {
       {k === "crypto" && <b>₿</b>}
       {k === "stonks" && (
         <svg width="20" height="20" viewBox="0 0 20 20">
-          <path d="M2.5 14.5 7.5 9.5l3.5 3 6.5-7" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M13 5.5h4.5V10" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M2.5 14.5 7.5 9.5l3.5 3 6.5-7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M13 5.5h4.5V10" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       )}
       {k === "metals" && (
         <svg width="22" height="20" viewBox="0 0 22 20">
-          <path d="M5.5 7h11l3 8h-17z" fill="#fff" fillOpacity="0.95" />
-          <path d="M7.5 3h7l1.6 3h-10.2z" fill="#fff" fillOpacity="0.7" />
+          <path d="M5.5 7h11l3 8h-17z" fill="currentColor" fillOpacity="0.95" />
+          <path d="M7.5 3h7l1.6 3h-10.2z" fill="currentColor" fillOpacity="0.7" />
         </svg>
       )}
     </span>

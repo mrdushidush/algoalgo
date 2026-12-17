@@ -8,6 +8,7 @@ import { Boundary } from "@/components/Boundary";
 import { FocusBar } from "@/components/FocusBar";
 import { Heartbeat } from "@/components/Heartbeat";
 import { HotList } from "@/components/HotList";
+import { Movers } from "@/components/Movers";
 import { Pond } from "@/components/Pond";
 import { Shell } from "@/components/Shell";
 import { SiteAbout } from "@/components/SiteAbout";
@@ -25,6 +26,9 @@ export function HomeView() {
       </Boundary>
       <Boundary name="tiles">
         <Tiles />
+      </Boundary>
+      <Boundary name="movers">
+        <Movers />
       </Boundary>
       <Boundary name="block strip">
         <BlockStrip />

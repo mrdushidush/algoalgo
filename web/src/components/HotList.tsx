@@ -139,10 +139,14 @@ export function HotList() {
                 <td className="num muted">{i + 1}</td>
                 <td>
                   <div className="asset">
-                    <AssetIcon meta={m} id={a.id} size={26} />
-                    <b>{tickerOf(m, a.id)}</b>
-                    <Unverified m={m} />
-                    <span className="name">{m?.name}</span>
+                    <AssetIcon meta={m} id={a.id} size={28} />
+                    <span className="asset-txt">
+                      <span className="asset-l1">
+                        <b>{tickerOf(m, a.id)}</b>
+                        <Unverified m={m} />
+                      </span>
+                      <span className="name">{m?.name}</span>
+                    </span>
                   </div>
                 </td>
                 <td>
