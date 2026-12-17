@@ -1,9 +1,9 @@
-"""One block in, its swaps out: decoded, checked against the Pact and STAMM
-registries, applied to the pool book, and valued. The live follower and the
-backfill both run every block through this.
+"""One block in, its swaps out: decoded, checked against the Pact, Pact v2
+and STAMM registries, applied to the pool book, and valued. The live
+follower and the backfill both run every block through this.
 
-A read that fails here (a Pact or STAMM check) raises, so the caller
-retries the round instead of storing it without the swap.
+A read that fails here (a Pact, Pact v2 or STAMM check) raises, so the
+caller retries the round instead of storing it without the swap.
 """
 
 from dataclasses import dataclass, field
@@ -11,9 +11,11 @@ from dataclasses import dataclass, field
 from adx.chain.block import unpack_block
 from adx.decode import swaps_in_block
 from adx.decode.events import Event, events_in_block
-from adx.decode.swap import PROTOCOL_PACT, PROTOCOL_PACT_STABLE, STAMM_PROTOCOLS, Swap
+from adx.decode.swap import (PACT_V2_PROTOCOLS, PROTOCOL_PACT, PROTOCOL_PACT_STABLE,
+                             STAMM_PROTOCOLS, Swap)
 from adx.market.assets import AssetBook
 from adx.market.live import swap_usd
+from adx.market.pact_v2 import PactV2Apps
 from adx.market.pools import PactApps, PoolBook, StammApps
 from adx.market.prices import Prices
 from adx.market.ticks import Tick, block_ticks
@@ -51,13 +53,16 @@ def pact_order(s: Swap, pool: tuple[int, int] | None) -> bool:
 
 class Processor:
     def __init__(self, assets: AssetBook, pools: PoolBook, pact: PactApps, prices: Prices,
-                 donation_to: frozenset[str] = frozenset(), stamm: StammApps | None = None):
+                 donation_to: frozenset[str] = frozenset(), stamm: StammApps | None = None,
+                 pact_v2: PactV2Apps | None = None):
         self.donation_to = donation_to
         self.assets = assets
         self.pools = pools
         self.pact = pact
-        # None: STAMM candidates are dropped (nothing to check them against).
+        # None: STAMM candidates are dropped (nothing to check them against),
+        # and Pact v2 swaps (no pool to give them reserves).
         self.stamm = stamm
+        self.pact_v2 = pact_v2
         self.prices = prices
 
     async def process(self, rnd: int, raw: bytes) -> BlockData:
@@ -84,6 +89,9 @@ class Processor:
                 if kind is None or self.stamm.assets(s.app_id) != s.order:
                     continue  # another app, or a call naming another pair
                 s.protocol_id = kind
+            elif s.protocol_id in PACT_V2_PROTOCOLS:
+                if self.pact_v2 is None or not await self.pact_v2.accept(s):
+                    continue
             swaps.append(s)
         events = events_in_block(blk, {s.group for s in swaps if s.group},
                                  donation_to=self.donation_to)

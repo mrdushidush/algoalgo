@@ -27,10 +27,12 @@ FIX = Path(__file__).parent / "fixtures"
 ROUNDS = json.loads(gzip.decompress((FIX / "indexer_rounds.json.gz").read_bytes()))
 
 
-def fields(s) -> dict:
+def fields(s, stored: bool = False) -> dict:
     d = asdict(s)
     d.pop("top_index")   # the intra-round offset in a rebuilt block
     d.pop("order", None)
+    if stored:
+        d.pop("raw", None)   # decoder-only (Pact v2): the database doesn't keep it
     return d
 
 
@@ -49,8 +51,9 @@ def test_a_rebuilt_round_decodes_the_same_swaps_as_its_block(rnd):
 
 def test_the_fixtures_cover_every_venue_top_level_and_routed():
     swaps = [s for r in ROUNDS for s in swaps_in_block(rebuilt(int(r)))]
-    # Candidates' ids before the registries (Pact 3, STAMM 18): V1.1, V2, Pact, STAMM.
-    assert {s.protocol_id for s in swaps} == {1, 2, 3, 18}
+    # Candidates' ids before the registries (Pact 3, STAMM 18): V1.1, V2, Pact,
+    # STAMM, Pact v2 weighted and concentrated.
+    assert {s.protocol_id for s in swaps} == {1, 2, 3, 18, 20, 21}
     assert any(s.via_app for s in swaps) and any(not s.via_app for s in swaps)
 
 
@@ -179,11 +182,12 @@ async def test_an_import_stores_what_the_blocks_hold(store, tmp_path, monkeypatc
     first, last = STORE_ROUNDS[0], STORE_ROUNDS[-1]
     await import_rounds(arc, store, FakeAlgod(), first, last)
 
-    want = [fields(s) for r in STORE_ROUNDS
+    want = [fields(s, stored=True) for r in STORE_ROUNDS
             for s in swaps_in_block(unpack_block((FIX / "blocks" / f"{r}.msgpack").read_bytes()))]
     assert len(want) > 20
     span = await store.block_span(first, last)
-    assert [fields(s) for s in await store.swaps_between(first, last, *span)] == want
+    assert [fields(s, stored=True)
+            for s in await store.swaps_between(first, last, *span)] == want
     assert await store.gaps() == [] and (await store.bounds()).blocks == last - first + 1
     c = await store.cursor(HISTORY)
     assert (c.round, c.target) == (last, last)

@@ -26,6 +26,7 @@ from adx.decode.swap import PROTOCOL_TINYMAN_V2
 from adx.market.assets import AssetBook
 from adx.market.live import WINDOW_MIN, LiveMarket
 from adx.market.names import Names, NfdClient
+from adx.market.pact_v2 import PactV2Apps
 from adx.market.pools import PactApps, PoolBook, StammApps
 from adx.market.prices import Prices
 from adx.pipeline import Processor
@@ -91,10 +92,11 @@ class Ingest:
         self.pools = PoolBook()
         self.pact = PactApps(algod)
         self.stamm = StammApps(algod)
+        self.pact_v2 = PactV2Apps(algod)
         self.prices = Prices(self.pools, self._decimals, self.assets.decimals_known)
         self.proc = Processor(self.assets, self.pools, self.pact, self.prices,
                               frozenset({donation_address}) if donation_address else frozenset(),
-                              stamm=self.stamm)
+                              stamm=self.stamm, pact_v2=self.pact_v2)
         self.social = None      # adx.social.Social, set by the API: donations, people here
         self.market = LiveMarket(self.assets, self.prices)
         # Who's who on the tape: our labels, known apps, pools, NFD names.

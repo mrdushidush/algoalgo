@@ -12,7 +12,7 @@ Live at https://algoalgo.algo.xyz. An Algorand DEX explorer, Vestige-compatible 
 
 ## What runs today
 
-A live page: every Tinyman (V2 and V1.1), Pact and LiquiHog (STAMM) swap as it lands, block by block. Swaps that routers such as HogSwap make for their users count too, hop by hop, and the tape names the router.
+A live page: every Tinyman (V2 and V1.1), Pact (constant-product, StableSwap, weighted and concentrated) and LiquiHog (STAMM) swap as it lands, block by block. Swaps that routers such as HogSwap make for their users count too, hop by hop, and the tape names the router.
 
 - **The heartbeat**: Algorand's blocks drawn as an ECG trace. Each block is a beat, taller when the block has more DEX volume, and trades blip the line as they land (buys up, sells down). Beside the trace: blocks a minute, block time, transactions a second, and the newest blocks rolling in.
 - **The ticker band**: ALGO and the 50 most traded assets of the last hour, with logo, price and 1h change. It's re-ranked once a minute, prices flash as they move, hovering pauses it and a click follows the asset.
@@ -39,6 +39,7 @@ algod (Nodely, blocks with apply data)
   -> adx.chain   block walk, inner txns, Vestige's txn-counter offsets
   -> adx.decode  Tinyman V2 (from its logs + local delta), Tinyman V1.1 (transfers + the pool's
                  local delta, excess worked back), Pact (transfers + global delta),
+                 Pact weighted + concentrated (the pool's event + the vault's booking),
                  LiquiHog STAMM (transfers + its tiers' summed reserves in the global delta),
                  chain events: transfers, Folks liquidations, xALGO mint/burn (events.py)
   -> adx.market  pools from the swaps' own deltas, prices, trades, last-hour stats

@@ -33,9 +33,10 @@ import httpx
 from algosdk import encoding
 from algosdk.logic import get_application_address
 
-from adx.decode import tinyman_v1, tinyman_v2
+from adx.decode import pact_v2, tinyman_v1, tinyman_v2
 from adx.decode.events import FOLKS_LOANS, XALGO_APP_ID
-from adx.decode.swap import PROTOCOL_NAMES, PROTOCOL_PACT_STABLE
+from adx.decode.swap import (PROTOCOL_NAMES, PROTOCOL_PACT_CL, PROTOCOL_PACT_STABLE,
+                             PROTOCOL_PACT_WEIGHTED)
 from adx.market.assets import AssetBook, clean_text
 from adx.market.live import quote_rank
 from adx.market.pools import PACT_DEPLOYERS, PACT_FACTORIES, STAMM_FACTORIES, Pool, PoolBook
@@ -74,6 +75,9 @@ FOLKS_RESERVE = "Q5Q5FC5PTYQIUX5PGNTEW22UJHJHVVUEMMWV2LSG6MGT33YQ54ST7FEIGA"
 ROUTERS = {
     3687031461: "HogSwap",   # LiquiHog's HogSwap v3 (hogswap-v3-py-sdk ROUTER_APP_ID)
 }
+# A pool's kind after its venue's name, where it isn't plain "pool".
+POOL_KINDS = {PROTOCOL_PACT_STABLE: "stable pool", PROTOCOL_PACT_WEIGHTED: "weighted pool",
+              PROTOCOL_PACT_CL: "concentrated pool"}
 
 
 def protocol_names(donation_address: str = "") -> dict[str, str]:
@@ -90,6 +94,8 @@ def protocol_names(donation_address: str = "") -> dict[str, str]:
     out.update({a: "Pact deployer" for a in PACT_DEPLOYERS})
     out.update({get_application_address(app): "LiquiHog STAMM pool factory"
                 for app in STAMM_FACTORIES})
+    out[get_application_address(pact_v2.FACTORY_APP)] = "Pact v2 pool factory"
+    out[get_application_address(pact_v2.VAULT_APP)] = "Pact vault"
     out.update({get_application_address(app): f"{name} router" for app, name in ROUTERS.items()})
     if donation_address:
         out[donation_address] = "AlgoAlgo donations"
@@ -144,7 +150,7 @@ def pool_name(p: Pool, assets: AssetBook) -> str:
     if quote_rank(a) < quote_rank(b):
         a, b = b, a
     venue = PROTOCOL_NAMES.get(p.protocol_id, "DEX")
-    kind = "stable pool" if p.protocol_id == PROTOCOL_PACT_STABLE else "pool"
+    kind = POOL_KINDS.get(p.protocol_id, "pool")
     return f"{venue} {ticker(assets, a)}/{ticker(assets, b)} {kind}"
 
 

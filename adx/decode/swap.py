@@ -17,6 +17,12 @@ PROTOCOL_PACT_STABLE = 4
 PROTOCOL_STAMM_V1 = 18
 PROTOCOL_STAMM_V2 = 19
 STAMM_PROTOCOLS = frozenset({PROTOCOL_STAMM_V1, PROTOCOL_STAMM_V2})
+# Pact's second generation (2026-08: one factory, one vault holding every
+# pool's coins): weighted pools, and concentrated liquidity from 2026-11-10.
+# Vestige never listed them either.
+PROTOCOL_PACT_WEIGHTED = 20
+PROTOCOL_PACT_CL = 21
+PACT_V2_PROTOCOLS = frozenset({PROTOCOL_PACT_WEIGHTED, PROTOCOL_PACT_CL})
 
 PROTOCOL_NAMES = {
     PROTOCOL_TINYMAN_V1_1: "Tinyman v1",
@@ -25,6 +31,8 @@ PROTOCOL_NAMES = {
     PROTOCOL_PACT_STABLE: "Pact",
     PROTOCOL_STAMM_V1: "LiquiHog",
     PROTOCOL_STAMM_V2: "LiquiHog",
+    PROTOCOL_PACT_WEIGHTED: "Pact",
+    PROTOCOL_PACT_CL: "Pact",
 }
 
 
@@ -51,8 +59,13 @@ class Swap:
     # Pact: the call's two foreign assets, in its order (reserves[order[0]] is
     # the pool's "A"). The pipeline checks them against the pool's CONFIG.
     # STAMM: the pair the call named (aa, ab), checked against the pool's
-    # globals. Not stored.
+    # globals. Pact v2: the pool's (a, b), set by its registry. Not stored.
     order: tuple[int, ...] = field(default=(), compare=False, repr=False)
+    # Pact v2: what the pipeline needs to work out the pool's reserves
+    # (adx.market.pact_v2.PactV2Apps.accept): the pool's own counters
+    # (weighted) or its price and the vault's booking (concentrated). Not
+    # stored.
+    raw: dict = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def pool_assets(self) -> tuple[int, int]:

@@ -127,13 +127,14 @@ def test_market_block_event(tmp_path):
     prices.refresh()
     m = LiveMarket(assets, prices)
     ev = m.on_block(67546989, 1796326000, 50, sw)
-    # 16 Tinyman V2 and Pact swaps, and 6BMUISAJ's sale on Tinyman V1.1.
-    assert ev["t"] == "block" and ev["swaps"] == 17
+    # 16 Tinyman V2 and Pact swaps, 6BMUISAJ's sale on Tinyman V1.1, and
+    # URKF45CZ's two hops through Pact's concentrated pools (ALGO for FOLKS).
+    assert ev["t"] == "block" and ev["swaps"] == 19
     sides = [r["side"] for r in ev["trades"]]
     assert sides.count("arb") == 2
     arb = next(r for r in ev["trades"] if r["side"] == "arb")
     assert arb["profit"] == pytest.approx(0.013414)
-    assert ev["totals"]["swaps"] == 17 and ev["totals"]["arbs"] == 2
+    assert ev["totals"]["swaps"] == 19 and ev["totals"]["arbs"] == 2
     # Arbitrage traders count as bots from then on.
     assert m.is_bot(arb["trader"])
     snap = m.snapshot()

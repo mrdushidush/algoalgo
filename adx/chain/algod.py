@@ -244,6 +244,17 @@ class Algod:
         return {"creator": params.get("creator", ""),
                 "global": decode_state(params.get("global-state") or [])}
 
+    async def box_names(self, app_id: int) -> list[bytes]:
+        """The names of an app's boxes; [] if it has none (or no such app)."""
+        r = await self.get_json(f"/v2/applications/{app_id}/boxes")
+        return [base64.b64decode(b["name"]) for b in (r or {}).get("boxes") or []]
+
+    async def box(self, app_id: int, name: bytes) -> bytes | None:
+        """One box's contents; None if there's no such box."""
+        r = await self.get_json(f"/v2/applications/{app_id}/box",
+                                {"name": "b64:" + base64.b64encode(name).decode()})
+        return None if r is None else base64.b64decode(r.get("value", ""))
+
     async def app_global_state(self, app_id: int) -> dict[str, int | bytes] | None:
         app = await self.application(app_id)
         return None if app is None else app["global"]

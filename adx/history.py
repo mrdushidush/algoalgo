@@ -42,10 +42,11 @@ from algosdk.logic import get_application_address
 
 from adx.chain.algod import Algod, BudgetExhausted
 from adx.chain.indexed import rebuild
-from adx.decode.swap import (PROTOCOL_PACT, PROTOCOL_PACT_STABLE, PROTOCOL_TINYMAN_V1_1,
-                             STAMM_PROTOCOLS, Swap)
+from adx.decode.swap import (PACT_V2_PROTOCOLS, PROTOCOL_PACT, PROTOCOL_PACT_STABLE,
+                             PROTOCOL_TINYMAN_V1_1, STAMM_PROTOCOLS, Swap)
 from adx.decode.tinyman_v2 import VALIDATOR_APP_ID as TINYMAN_V2_APP
 from adx.market.pact_legacy import LEGACY_POOLS
+from adx.market.pact_v2 import CREATOR as PACT_V2_CREATOR
 from adx.market.pools import PACT_CREATORS, STAMM_CREATORS
 from adx.pipeline import BlockData, Processor
 
@@ -54,17 +55,20 @@ log = logging.getLogger(__name__)
 SHARD = 5000            # rounds a file (~3.9 h)
 PAGE = 1000             # the indexer's largest page
 HISTORY = "history"     # the import's cursor
-OTHER_VENUES = {PROTOCOL_TINYMAN_V1_1, PROTOCOL_PACT, PROTOCOL_PACT_STABLE} | STAMM_PROTOCOLS
+OTHER_VENUES = ({PROTOCOL_TINYMAN_V1_1, PROTOCOL_PACT, PROTOCOL_PACT_STABLE}
+                | STAMM_PROTOCOLS | PACT_V2_PROTOCOLS)
 
 
 async def pool_addresses(idx: Algod, store=None) -> list[str]:
     """The other venues' pool addresses: every one the database holds,
-    every app Pact's and STAMM's creators made (one read a page), and
-    Pact's legacy pools. An address that isn't a pool costs one search."""
+    every app Pact's (both generations') and STAMM's creators made (one
+    read a page), and Pact's legacy pools. An address that isn't a pool
+    costs one search. (A Pact v2 pool's address sends its vault calls, so
+    its search finds its swaps.)"""
     out: set[str] = set()
     if store is not None:
         out |= {p.address for p in await store.load_pools() if p.protocol_id in OTHER_VENUES}
-    for creator in sorted(PACT_CREATORS | set(STAMM_CREATORS)):
+    for creator in sorted(PACT_CREATORS | set(STAMM_CREATORS) | {PACT_V2_CREATOR}):
         token = None
         while True:
             params = {"creator": creator, "limit": PAGE, "include-all": "true"}
@@ -298,7 +302,8 @@ async def _process(proc: Processor, rnd: int, blk: dict) -> BlockData:
 def _fields(s: Swap) -> dict:
     d = asdict(s)
     d.pop("top_index")   # the intra-round offset here
-    d.pop("order", None)
+    d.pop("order", None)  # decoder-only, not stored
+    d.pop("raw", None)
     return d
 
 

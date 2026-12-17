@@ -19,6 +19,7 @@ import time
 from adx.chain.algod import Algod, BudgetExhausted
 from adx.db.store import BACKFILL, Store
 from adx.market.assets import AssetBook
+from adx.market.pact_v2 import PactV2Apps
 from adx.market.pools import PactApps, Pool, PoolBook, StammApps
 from adx.market.live import swap_usd
 from adx.market.prices import Prices
@@ -39,8 +40,11 @@ class Backfill:
         self.pools = PoolBook()
         self.pact = PactApps(algod)
         self.stamm = StammApps(algod)
+        # Rounds stored in order, each once: holdings read as they're needed.
+        self.pact_v2 = PactV2Apps(algod, background=False)
         self.prices = Prices(self.pools, self._decimals, self.assets.decimals_known)
-        self.proc = Processor(self.assets, self.pools, self.pact, self.prices, stamm=self.stamm)
+        self.proc = Processor(self.assets, self.pools, self.pact, self.prices, stamm=self.stamm,
+                              pact_v2=self.pact_v2)
         self._concurrency = concurrency
         self._batch_seconds = batch_seconds
         self._ready = False

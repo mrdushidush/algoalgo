@@ -10,8 +10,9 @@ from the chain once and kept in the database (adx.api.compat reads it):
   in accounts, every hour;
 - each pool's LP token, LP supply and swap fee: one read of the pool's own
   state (Tinyman: the pool account's local state in its validator app;
-  Pact and STAMM: the pool app's globals), and its LP token's creation, as
-  above.
+  Pact (both generations) and STAMM: the pool app's globals; Pact's
+  concentrated pools have no LP token, only a fee), and its LP token's
+  creation, as above.
   Deposits and withdrawals move a pool's LP supply and reserves, and we
   don't decode them, so every pool is read again a day after its last
   read. The same read gives its reserves: a pool that hasn't swapped in
@@ -29,8 +30,10 @@ import time
 
 from adx.chain.algod import Algod, BudgetExhausted
 from adx.db.store import Store
-from adx.decode.swap import (PROTOCOL_PACT, PROTOCOL_PACT_STABLE, PROTOCOL_TINYMAN_V1_1,
+from adx.decode.swap import (PACT_V2_PROTOCOLS, PROTOCOL_PACT, PROTOCOL_PACT_CL,
+                             PROTOCOL_PACT_STABLE, PROTOCOL_PACT_WEIGHTED, PROTOCOL_TINYMAN_V1_1,
                              PROTOCOL_TINYMAN_V2, STAMM_PROTOCOLS)
+from adx.market.pact_v2 import WEIGHT_ONE, weighted_reserves
 from adx.market.pools import Pool
 
 log = logging.getLogger(__name__)
@@ -105,6 +108,17 @@ def pool_state_info(protocol_id: int, state: dict | None) -> tuple[int, int, int
             bps = int.from_bytes(cfg[16:24], "big")    # primary, secondary, fee: 8 bytes each
         return (int(state["LTID"]), int(state.get("L", 0)),
                 None if bps is None else int(bps) * 100)
+    if protocol_id == PROTOCOL_PACT_WEIGHTED:
+        if not isinstance(state.get("lp_asset"), int):
+            return None
+        bps = state.get("swap_fee_bps")
+        return (state["lp_asset"], int(state.get("issued_lp") or 0),
+                None if bps is None else int(bps) * 100)
+    if protocol_id == PROTOCOL_PACT_CL:
+        # Positions per tick range, no LP token: only the fee.
+        if not isinstance(state.get("fee_bps"), int):
+            return None
+        return 0, 0, state["fee_bps"] * 100
     return None
 
 
@@ -133,7 +147,21 @@ def pool_state_reserves(p: Pool, state: dict | None) -> tuple[int, int] | None:
         if (state.get("aa"), state.get("ab")) != (p.asset_b, p.asset_a):
             return None
         keys = ("xb", "xa")
+    elif p.protocol_id == PROTOCOL_PACT_WEIGHTED:
+        # Its counters of asset_a / asset_b (Pact's order), as stored: an
+        # even pool's (adx.market.pact_v2).
+        names = ("asset_a", "asset_b", "reserve_a", "reserve_b")
+        if any(not isinstance(state.get(k), int) for k in names):
+            return None
+        if {state["asset_a"], state["asset_b"]} != {p.asset_a, p.asset_b}:
+            return None
+        ra, rb = weighted_reserves(state["reserve_a"], state["reserve_b"],
+                                   int(state.get("weight_a") or WEIGHT_ONE // 2))
+        res = {state["asset_a"]: ra, state["asset_b"]: rb}
+        return res[p.asset_a], res[p.asset_b]
     else:
+        # Pact's concentrated pools: their holdings come from the swaps'
+        # registry (adx.market.pact_v2), not from their globals.
         return None
     if any(not isinstance(state.get(k), int) for k in keys):
         return None
@@ -317,7 +345,8 @@ class Enricher:
     async def pool(self, p: Pool, token_id: int | None) -> None:
         now = int(time.time())
         try:
-            if p.protocol_id in (PROTOCOL_PACT, PROTOCOL_PACT_STABLE) or p.protocol_id in STAMM_PROTOCOLS:
+            if (p.protocol_id in (PROTOCOL_PACT, PROTOCOL_PACT_STABLE)
+                    or p.protocol_id in STAMM_PROTOCOLS or p.protocol_id in PACT_V2_PROTOCOLS):
                 state = await self._read(self.algod.app_global_state(p.app_id))
             else:
                 state = await self._read(self.algod.local_state(p.address, p.app_id))

@@ -14,8 +14,10 @@ from adx.chain.algod import Usage
 from adx.chain.block import unpack_block
 from adx.db.store import BACKFILL, FOLLOW
 from adx.decode import swaps_in_block
-from adx.decode.swap import PROTOCOL_PACT, PROTOCOL_TINYMAN_V2, STAMM_PROTOCOLS, Swap
+from adx.decode.swap import (PACT_V2_PROTOCOLS, PROTOCOL_PACT, PROTOCOL_PACT_WEIGHTED,
+                             PROTOCOL_TINYMAN_V2, STAMM_PROTOCOLS, Swap)
 from adx.ingest import Ingest
+from adx.market import pact_v2
 from adx.market.assets import ALGO, USDC
 from adx.market.pools import PACT_FACTORIES, STAMM_FACTORIES, Pool
 from adx.pipeline import BlockData
@@ -48,14 +50,27 @@ def _stamm_pools() -> dict[int, tuple[int, int, int]]:
     return out
 
 
+def _pact_v2_pools() -> dict[int, tuple[int, int, int]]:
+    """Each fixture Pact v2 pool: (its kind's protocol id, a, b)."""
+    out = {}
+    for f in BLOCKS.glob("*.msgpack"):
+        for s in swaps_in_block(unpack_block(f.read_bytes())):
+            if s.protocol_id in PACT_V2_PROTOCOLS:
+                out[s.app_id] = (s.protocol_id, *sorted((s.asset_in, s.asset_out)))
+    return out
+
+
 class FakeAlgod:
     """Fixture blocks, an empty block for any other round, made-up asset
     params, and every "SWAP" app of the fixtures is a Pact constant-product
     pool its factory made (the older ones are in the legacy list), but the
-    STAMM pools, which their generation's factory made."""
+    STAMM pools, which their generation's factory made, and the Pact v2
+    pools, which Pact's v2 factory made: weighted ones 50/50, concentrated
+    ones with no tick boxes (so their swaps carry no reserves)."""
 
     CONFIGS = _pact_configs()
     STAMM = _stamm_pools()
+    PACT_V2 = _pact_v2_pools()
 
     def __init__(self):
         self.reads = 0
@@ -80,10 +95,24 @@ class FakeAlgod:
             factory = next(f for f, p in STAMM_FACTORIES.items() if p == protocol)
             return {"creator": get_application_address(factory),
                     "global": {"aa": aa, "ab": ab, "xa": 1, "xb": 1}}
+        if app_id in self.PACT_V2:
+            protocol, a, b = self.PACT_V2[app_id]
+            if protocol == PROTOCOL_PACT_WEIGHTED:
+                gs = {"asset_a": a, "asset_b": b, "weight_a": 5000, "reserve_a": 1, "reserve_b": 1}
+            else:
+                gs = {"a": a, "b": b, "tick_spacing": 1, "current_price": 2**63,
+                      "current_tick": pact_v2.FLIP}
+            return {"creator": pact_v2.CREATOR, "global": gs}
         return {"creator": get_application_address(PACT_FACTORIES[0]),
                 "global": {"CONFIG": self.CONFIGS.get(app_id, b""), "A": 1, "B": 1, "LTID": 1}}
 
     async def local_state(self, *_):
+        return None
+
+    async def box_names(self, app_id: int) -> list[bytes]:
+        return []
+
+    async def box(self, app_id: int, name: bytes) -> bytes | None:
         return None
 
     async def last_round(self) -> int:

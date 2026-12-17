@@ -39,8 +39,9 @@ from fastapi.responses import Response
 
 from adx.api.gate import TTLCache
 from adx.db.store import CANDLES, Busy
-from adx.decode.swap import (PROTOCOL_PACT, PROTOCOL_PACT_STABLE, PROTOCOL_STAMM_V1,
-                             PROTOCOL_STAMM_V2, PROTOCOL_TINYMAN_V1_1, PROTOCOL_TINYMAN_V2)
+from adx.decode.swap import (PROTOCOL_PACT, PROTOCOL_PACT_CL, PROTOCOL_PACT_STABLE,
+                             PROTOCOL_PACT_WEIGHTED, PROTOCOL_STAMM_V1, PROTOCOL_STAMM_V2,
+                             PROTOCOL_TINYMAN_V1_1, PROTOCOL_TINYMAN_V2)
 from adx.market.assets import ALGO, USD_STABLES, USDC, clean_text, safe_logo
 from adx.market.pools import Pool
 
@@ -59,8 +60,8 @@ TABLE_TTL = 60.0             # seconds the asset table is reused
 POOL_EXTRAS_TTL = 300.0
 ALGO_CREATED = 1560211200    # 2019-06-11, mainnet's genesis (as Vestige has it)
 
-# id: (name, version, url), as Vestige lists them (STAMM, which Vestige
-# never listed, after its last id).
+# id: (name, version, url), as Vestige lists them (STAMM and Pact's second
+# generation, which Vestige never listed, after its last id).
 PROTOCOLS = {
     PROTOCOL_TINYMAN_V1_1: ("Tinyman", "1.1", "https://tinyman.org"),
     PROTOCOL_TINYMAN_V2: ("Tinyman", "2.0", "https://tinyman.org"),
@@ -68,12 +69,16 @@ PROTOCOLS = {
     PROTOCOL_PACT_STABLE: ("Pact StableSwap", "1.0", "https://pact.fi"),
     PROTOCOL_STAMM_V1: ("LiquiHog STAMM", "1.0", "https://app.liquihog.com"),
     PROTOCOL_STAMM_V2: ("LiquiHog STAMM", "2.0", "https://app.liquihog.com"),
+    PROTOCOL_PACT_WEIGHTED: ("Pact Weighted", "2.0", "https://pact.fi"),
+    PROTOCOL_PACT_CL: ("Pact Concentrated", "2.0", "https://pact.fi"),
 }
 # A pool's fee until its own state was read (adx.market.enrich). STAMM:
-# its 0.1% tier, the one most of its liquidity sits in.
+# its 0.1% tier, the one most of its liquidity sits in. Pact v2: the fee
+# most of its pools take (weighted 0.36%, concentrated 0.3%).
 DEFAULT_FEE_PPM = {PROTOCOL_TINYMAN_V1_1: 3000, PROTOCOL_TINYMAN_V2: 3000,
                    PROTOCOL_PACT: 3000, PROTOCOL_PACT_STABLE: 1500,
-                   PROTOCOL_STAMM_V1: 1000, PROTOCOL_STAMM_V2: 1000}
+                   PROTOCOL_STAMM_V1: 1000, PROTOCOL_STAMM_V2: 1000,
+                   PROTOCOL_PACT_WEIGHTED: 3600, PROTOCOL_PACT_CL: 3000}
 
 # v4 paths we don't serve, with their methods.
 NOT_OFFERED = (
