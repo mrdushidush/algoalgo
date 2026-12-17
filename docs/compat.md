@@ -61,7 +61,8 @@ aggregator), `/usage`, `/protocols/volume` and `/assets/{id}/composition`.
 - **History** starts on 2026-06-09 at 14:12 UTC, and grows as we follow the chain. Before
   2026-12-03 17:30 UTC it was rebuilt from an indexer's records of the same transactions and
   checked against the blocks where both exist. LiquiHog STAMM's second contract generation counts
-  from 2026-12-13 on, the day it was added.
+  from 2026-12-13 on, the day it was added, and Pact's weighted and concentrated pools from
+  2026-12-17 18:09 UTC on.
 - **Prices** are the mid of the asset's deepest pool after each block. A pool nobody has swapped in
   for 12 hours counts as a tenth as deep when the pools are compared: nothing keeps its price in line,
   so a traded pool at least a tenth as deep prices instead. An asset that only idle pools reach is
