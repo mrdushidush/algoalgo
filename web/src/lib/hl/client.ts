@@ -447,6 +447,24 @@ export function marketOf(list: HlMarket[] | null, coin: string): HlMarket | null
   return list?.find((m) => m.coin === coin) ?? null;
 }
 
+/** The market a $TICKER typed in the chat names, and what its price is
+ * multiplied by to be one coin's: Hyperliquid's own market of that ticker
+ * first, else the busiest dex's; "$BONK" is kBONK (1,000 BONK) ÷ 1,000.
+ * Case doesn't matter from 3 letters up; "$T" or "$V" must be typed in
+ * capitals, so "$u" and "$m" in passing stay words. */
+export function marketByTicker(list: HlMarket[], typed: string): { m: HlMarket; scale: number } | null {
+  const tok = typed.toUpperCase();
+  if (typed.length < 3 && typed !== tok) return null;
+  const named = list.filter((m) => m.ticker.toUpperCase() === tok);
+  if (named.length) {
+    const place = (m: HlMarket) => (!m.dex ? 0 : m.alt ? 2 : 1);
+    named.sort((a, b) => place(a) - place(b) || b.vol - a.vol);
+    return { m: named[0], scale: 1 };
+  }
+  const k = list.find((m) => !m.dex && m.ticker === `k${tok}`);
+  return k ? { m: k, scale: 1 / 1000 } : null;
+}
+
 /** A market's entry even before the list has loaded: name and group from our lists. */
 export function describeCoin(coin: string): HlMarket {
   return describe(coin, dexOf(coin), getTick(coin)?.vol ?? 0);

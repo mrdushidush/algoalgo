@@ -4,8 +4,11 @@
 // - ChatPanel: the side panel on every page (Shell); only it or the
 //   bookmarks' is open at a time. Messages, and between them the chain's
 //   news (whale trades, big ARBs, liquidations, donations), newest at the
-//   bottom. $TICKER in a message is a chip with the coin's live price; an
-//   Algorand address shows by name, as on the tape. Alt+C opens and closes it.
+//   bottom. $TICKER in a message is a chip with the coin's live price: an
+//   Algorand asset as the server read it, or a market on Hyperliquid
+//   ($XRP, $NVDA, $SP500, and $BTC rather than an unlisted token named BTC).
+//   An Algorand address shows by name, as on the tape. Alt+C opens and
+//   closes it.
 // - ChatTab: the panel collapsed, a tab on the window's right edge above the
 //   bookmarks' one, in the accent color with how many are here. Someone
 //   else's new line peeks out beside it for a few seconds; a browser that
@@ -15,8 +18,9 @@
 // made into a link to another site.
 
 import Link from "next/link";
-import { memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useBookmarks } from "@/lib/bookmarks";
+import { fmtUnit } from "@/lib/chart/fmt";
 import {
   type ChainLine, type ChatMsg, clearNotice, dismissIntro, dismissPeek, handleHue, MAX_CHARS, moderate,
   report, say, setChatEvents, setChatOpen, useChat,
@@ -24,10 +28,13 @@ import {
 import { coinHref } from "@/lib/coin";
 import { chg, fmtPx, fmtVal, USD, useDenom, type Denom } from "@/lib/denom";
 import { clock, fmtAmount, fmtInt, loraGroup } from "@/lib/format";
+import { followCtx, marketByTicker, useTick, type HlMarket } from "@/lib/hl/client";
+import { useHlMarketsWhen } from "@/lib/hl/hooks";
+import { marketHref } from "@/lib/market";
 import { useLive } from "@/lib/store";
 import type { Meta } from "@/lib/types";
 import { Addr } from "./Addr";
-import { AssetIcon, ticker } from "./AssetIcon";
+import { AssetIcon, ticker, TickerIcon } from "./AssetIcon";
 import { Delta } from "./Delta";
 
 const ico = { width: 16, height: 16, viewBox: "0 0 16 16", strokeWidth: 1.5, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true, fill: "none", stroke: "currentColor" };
@@ -198,21 +205,62 @@ function Peek({ m, intro, online, onClose }: { m: ChatMsg | null; intro: boolean
 // --- message text ---
 
 const TOKEN = /\$([A-Za-z][A-Za-z0-9]{0,11})\b|\b([A-Z2-7]{58})\b/g;
+/** Chips in one message at most, as many as the server reads (adx/chat.py MENTIONS). */
+const MENTIONS = 6;
 
 function Body({ m }: { m: ChatMsg }) {
+  // A $word the server read as no asset, or as an unlisted one, may be a
+  // market on Hyperliquid: its list is asked for only then.
+  const outside = useMemo(
+    () => [...m.txt.matchAll(TOKEN)].some((x) => x[1] != null && (m.a?.[x[1]] == null || !!m.u?.includes(x[1]))),
+    [m],
+  );
+  const hl = useHlMarketsWhen(outside);
   const out: ReactNode[] = [];
   let last = 0;
+  let chips = 0;
   for (const x of m.txt.matchAll(TOKEN)) {
     const at = x.index ?? 0;
-    const id = x[1] != null ? m.a?.[x[1]] : undefined;
-    if (x[1] != null && id == null) continue; // a $word the server didn't read as a coin
+    let node: ReactNode;
+    if (x[1] != null) {
+      if (chips >= MENTIONS) continue;
+      const tok = x[1];
+      const id = m.a?.[tok];
+      const vouched = id != null && !m.u?.includes(tok);
+      // An unlisted asset waits for Hyperliquid's list, and gives way to a market there.
+      const mk = !vouched && hl ? marketByTicker(hl, tok) : null;
+      if (mk) node = <HlChip key={at} m={mk.m} scale={mk.scale} label={`$${tok}`} />;
+      else if (id != null && (vouched || hl != null)) node = <Chip key={at} id={id} label={`$${tok}`} />;
+      else continue; // not a coin, or not known yet
+      chips++;
+    } else {
+      node = <Addr key={at} a={x[2]} />;
+    }
     if (at > last) out.push(m.txt.slice(last, at));
-    out.push(x[1] != null ? <Chip key={at} id={id!} label={`$${x[1]}`} /> : <Addr key={at} a={x[2]} />);
+    out.push(node);
     last = at + x[0].length;
   }
   if (last < m.txt.length) out.push(m.txt.slice(last));
   return <>{out}</>;
 }
+
+/** A market outside Algorand: Hyperliquid's, its live price (in USD, as on
+ * its page; a kBONK is 1,000 BONK) and 24h change. */
+const HlChip = memo(function HlChip({ m, scale, label }: { m: HlMarket; scale: number; label: string }) {
+  useEffect(() => followCtx(m.coin), [m.coin]);
+  const t = useTick(m.coin);
+  const px = t?.px != null ? t.px * scale : null;
+  const c = t?.px != null && t.prev ? t.px / t.prev - 1 : null;
+  const name = m.name.replace(/, per 1,000$/, "");
+  return (
+    <Link className="chat-chip" href={marketHref(m.key)} title={`${name} on Hyperliquid: price and 24h change`}>
+      <TickerIcon ticker={m.ticker} size={14} />
+      <b>{label}</b>
+      {px != null && <span className="num">{fmtUnit("usd", px)}</span>}
+      {c != null && <Delta c={c} />}
+    </Link>
+  );
+});
 
 /** A coin in a message: its icon, the ticker as typed, its live price and hour. */
 const Chip = memo(function Chip({ id, label }: { id: number; label: string }) {
@@ -424,7 +472,7 @@ export function ChatPanel() {
         ? chat.muted === 0
           ? "A moderator muted you"
           : `You can post again at ${clock(chat.muted!)}`
-        : "Say something. $HOG shows its price";
+        : "Say gm. $HOG or $BTC: a live price";
 
   const send = () => {
     if (blocked) return;

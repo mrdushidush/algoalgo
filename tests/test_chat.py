@@ -74,9 +74,9 @@ async def room(request, tmp_path, clock):
         pg = await _pg_store()
         st = PgChatStore(pg._pool)
     sent = []
-    tickers = {"hog": HOG, "folks": FOLKS}
+    tickers = {"hog": HOG, "folks": FOLKS, "btc": FAKE_HOG}
     chat = Chat(st, publish=sent.append, resolve=lambda t: tickers.get(t.casefold()),
-                admin_key=KEY)
+                admin_key=KEY, vouched=lambda a: a != FAKE_HOG)
     await chat.load()
     social = Social(SqliteSocialStore(tmp_path / "social.sqlite3"), publish=sent.append)
     social.chat = chat
@@ -170,10 +170,20 @@ async def test_hello_brings_the_room_and_a_post_reaches_everyone(room):
     assert await say(room, c, t="chat-say", txt="  gm  $HOG and $hog, $nope  ") is None
     [m] = posted(room)
     assert m["txt"] == "gm $HOG and $hog, $nope" and m["h"] == handle(c.vh)
-    assert m["a"] == {"HOG": HOG, "hog": HOG} and "mod" not in m
+    assert m["a"] == {"HOG": HOG, "hog": HOG} and "mod" not in m and "u" not in m
     # Someone arriving later gets it with their hello.
     _, me2 = await person(room, 2)
     assert [x["txt"] for x in me2["chat"]["msgs"]] == ["gm $HOG and $hog, $nope"]
+
+
+async def test_a_ticker_read_as_an_unlisted_asset_is_marked(room):
+    # $BTC is only some unlisted token here: the page may show Bitcoin instead.
+    c, _ = await person(room, 1)
+    assert await say(room, c, t="chat-say", txt="$BTC or $HOG") is None
+    [m] = posted(room)
+    assert m["a"] == {"BTC": FAKE_HOG, "HOG": HOG} and m["u"] == ["BTC"]
+    _, me2 = await person(room, 2)
+    assert me2["chat"]["msgs"][0]["u"] == ["BTC"]
 
 
 async def test_what_is_refused_and_why(room):

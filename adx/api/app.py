@@ -175,7 +175,7 @@ def create_app(settings: Settings) -> FastAPI:
                 return p.depth_algo if p is not None else 0.0
             chat = Chat(chat_store, publish=ingest.hub.publish,
                         resolve=Tickers(ingest.assets.tickers, depth).resolve,
-                        admin_key=settings.chat_admin_key)
+                        admin_key=settings.chat_admin_key, vouched=ingest.assets.vouched)
             await chat.load()
             social.chat = app.state.chat = chat
             tasks.append(asyncio.create_task(chat.run(), name="chat"))

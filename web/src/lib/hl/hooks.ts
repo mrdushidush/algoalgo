@@ -29,6 +29,23 @@ export function useHlMarkets(): { list: HlMarket[] | null; failed: boolean; retr
   return { list, failed, retry };
 }
 
+/** The same list, asked for only once `want` is true (the chat's $TICKERs):
+ * null until then and while it loads, [] if it failed, so a caller falls back. */
+export function useHlMarketsWhen(want: boolean): HlMarket[] | null {
+  const [list, setList] = useState<HlMarket[] | null>(null);
+  useEffect(() => {
+    if (!want) return;
+    let dead = false;
+    loadMarkets()
+      .then((l) => !dead && setList(l))
+      .catch(() => !dead && setList([]));
+    return () => {
+      dead = true;
+    };
+  }, [want]);
+  return want ? list : null;
+}
+
 /** Live prices for these markets: each one's dex followed while shown, and
  * a re-render at most every `ms` as they move. */
 export function useLivePrices(markets: HlMarket[], ms = 1000) {

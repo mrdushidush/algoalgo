@@ -21,6 +21,7 @@ export type ChatMsg = {
   h: string; // the poster's handle
   txt: string;
   a?: Record<string, number>; // $TICKER as typed -> asset id, read by the server
+  u?: string[]; // those of them read as an unlisted asset: a Hyperliquid market of the ticker goes first
   mod?: boolean;
 };
 

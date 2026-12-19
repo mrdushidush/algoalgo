@@ -15,8 +15,11 @@ What a message may be:
   - without links: a URL, a domain name or an IP address refuses the whole
     message, so the room can't carry phishing or fake "support". $TICKER is
     read here into one asset id, so every page links the same coin for it
-    (and a look-alike token made later can't take the link over). The page
-    shows Algorand addresses by name, as the tape does;
+    (and a look-alike token made later can't take the link over). One read
+    as an unlisted asset is marked: the page shows Hyperliquid's market of
+    that ticker instead if it has one ($BTC is Bitcoin, not "BTC Coin"), as
+    it does for a $TICKER no asset has ($XRP, $NVDA). The page shows
+    Algorand addresses by name, as the tape does;
   - without a word from the blocked list. The list is kept as salted hashes
     so this repo doesn't print it: `python -m adx.chat hash WORD` makes an
     entry;
@@ -423,10 +426,12 @@ def _msg_id(v) -> int | None:
 
 class Chat:
     def __init__(self, store: ChatStore, publish: Callable[[dict], None] = lambda m: None,
-                 resolve: Callable[[str], int | None] = lambda t: None, admin_key: str = ""):
+                 resolve: Callable[[str], int | None] = lambda t: None, admin_key: str = "",
+                 vouched: Callable[[int], bool] = lambda a: True):
         self.store = store
         self.publish = publish
         self.resolve = resolve
+        self.vouched = vouched
         self._key = hashlib.sha256(admin_key.encode()).digest() if admin_key else None
         self.recent: deque[Msg] = deque(maxlen=HISTORY)
         self._known: dict[int, Msg] = {}     # the last KNOWN messages, by id
@@ -495,7 +500,17 @@ class Chat:
         until = self.muted_until(c) or self.held_until(c)
         return {"you": handle(c.vh), "can": c.counted, "mod": c.mod,
                 "muted": None if until is None else (0 if until == FOREVER else int(until)),
-                "msgs": [m.public() for m in self.recent]}
+                "msgs": [self.public(m) for m in self.recent]}
+
+    def public(self, m: Msg) -> dict:
+        """A message as pages get it. "u" lists the $TICKERs read as an asset
+        no public list vouches for, which anyone can name BTC or MSFT: a page
+        that knows a market outside Algorand by that ticker shows it instead."""
+        out = m.public()
+        unvouched = [t for t, a in m.assets.items() if not self.vouched(a)]
+        if unvouched:
+            out["u"] = unvouched
+        return out
 
     async def handle(self, c: Conn, kind: str, msg: dict) -> dict | None:
         if kind == "chat-say":
@@ -565,7 +580,7 @@ class Chat:
         m = await self.store.add(c.vh, body, assets, c.mod)
         self._remember(m, c.ip)
         self.posted += 1
-        self.publish({"t": "chat", "m": m.public()})
+        self.publish({"t": "chat", "m": self.public(m)})
         return None
 
     async def _report(self, c: Conn, mid: int | None) -> dict | None:
