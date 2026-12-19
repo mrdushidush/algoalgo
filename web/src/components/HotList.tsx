@@ -110,16 +110,16 @@ export function HotList() {
       <table>
         <thead>
           <tr>
-            <th>#</th>
+            <th className="rank-col">#</th>
             <th>Asset</th>
             <th>Price</th>
             <th className="opt">5m</th>
             <th>1h</th>
-            <th>Volume 1h</th>
+            <th className="vol-col">Volume 1h</th>
             <th className="opt">Swaps</th>
             <th className="opt" title="Bought vs sold, last hour">Buys / sells</th>
             <th className="spark-col">Last hour</th>
-            <th title="People who watched it here (👁), and likes">Fans</th>
+            <th className="fans-col" title="People who watched it here (👁), and likes">Fans</th>
           </tr>
         </thead>
         <tbody ref={body}>
@@ -136,7 +136,7 @@ export function HotList() {
                 onClick={() => router.push(coinHref(a.id))}
                 title="Open its page"
               >
-                <td className="num muted">{i + 1}</td>
+                <td className="num muted rank-col">{i + 1}</td>
                 <td>
                   <div className="asset">
                     <AssetIcon meta={m} id={a.id} size={28} />
@@ -158,7 +158,7 @@ export function HotList() {
                 <td>
                   <Delta c={chg(dd, a.c1h)} />
                 </td>
-                <td className="num">{fmtVal(d, a.v)}</td>
+                <td className="num vol-col">{fmtVal(d, a.v)}</td>
                 <td className="num opt">{fmtInt(a.n)}</td>
                 <td className="opt" title={`bought ${fmtVal(d, a.b)} · sold ${fmtVal(d, a.s)}`}>
                   <span className="bs" aria-label={`bought ${fmtVal(d, a.b)}, sold ${fmtVal(d, a.s)}`}>
@@ -169,7 +169,7 @@ export function HotList() {
                 <td className="spark-col">
                   <Sparkline values={sparkIn(dd, a.spark)} width={96} height={26} />
                 </td>
-                <td>
+                <td className="fans-col">
                   <span className="fans">
                     <Watchers asset={a.id} now={false} />
                     <LikeButton asset={a.id} compact />

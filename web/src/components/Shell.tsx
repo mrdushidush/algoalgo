@@ -11,7 +11,8 @@
 // toasts and the tape's controls are for the Algorand pages only.
 // The bookmarks panel is on every page too, beside it (Bookmarks.tsx), and so
 // is the chat's (Chat.tsx); one of the two is open at a time. Collapsed, they
-// are tabs on the window's right edge, one column, the chat's on top.
+// are tabs on the window's right edge, one column, the chat's on top. On a
+// phone they are in the bottom bar instead, with the sections (PhoneNav.tsx).
 
 import { Suspense, useEffect } from "react";
 import { usePrefs } from "@/lib/prefs";
@@ -22,6 +23,7 @@ import { Boundary } from "./Boundary";
 import { ChatPanel, ChatTab } from "./Chat";
 import { CoinTicker } from "./CoinTicker";
 import { Header } from "./Header";
+import { PhoneNav } from "./PhoneNav";
 import type { PageSection } from "./SectionTabs";
 import { Toasts } from "./Toasts";
 
@@ -37,6 +39,8 @@ export function Shell({ children, section = "algo" }: { children: React.ReactNod
 
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme;
+    // The browser's bar (a phone's toolbar, Safari's tabs) in the page's color.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", prefs.theme === "light" ? "#ecebe3" : "#050806");
   }, [prefs.theme]);
 
   return (
@@ -70,7 +74,11 @@ export function Shell({ children, section = "algo" }: { children: React.ReactNod
         <Toasts chain={chain} />
         <AlertWatcher />
       </Boundary>
-      {/* The two panels collapsed: tabs on the window's right edge, the chat's first. */}
+      {/* A phone's bottom bar: the sections, the bookmarks and the chat (CSS shows it only there). */}
+      <Boundary name="phone bar" quiet>
+        <PhoneNav section={section} />
+      </Boundary>
+      {/* The two panels collapsed: tabs on the window's right edge, the chat's first (not on phones). */}
       <div className="edge-tabs">
         <Boundary name="chat tab" quiet>
           <ChatTab />

@@ -9,7 +9,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { fmtUnit } from "@/lib/chart/fmt";
 import { fmtInt } from "@/lib/format";
 import { describeCoin, followCtx, useTick } from "@/lib/hl/client";
@@ -27,11 +27,12 @@ type TabKey = "algo" | SectionKey;
 // The new sections wear a NEW badge for their first weeks.
 const NEW_UNTIL = Date.UTC(2027, 0, 15);
 
-const TABS: { key: TabKey; label: string; href: string; title: string }[] = [
-  { key: "algo", label: "Algo ASAs", href: "/", title: "Algorand's DEXes, live: every swap as it lands" },
-  { key: "crypto", label: "Crypto", href: "/crypto", title: "Bitcoin, Ethereum and the largest coins, live" },
-  { key: "stonks", label: "Stonks", href: "/stonks", title: "The S&P 500, the Nasdaq-100 and the largest US stocks, around the clock" },
-  { key: "metals", label: "Metals", href: "/metals", title: "Gold, silver, copper and more, around the clock" },
+// `short`: the name in a phone's bottom bar (PhoneNav.tsx).
+const TABS: { key: TabKey; label: string; short: string; href: string; title: string }[] = [
+  { key: "algo", label: "Algo ASAs", short: "ASAs", href: "/", title: "Algorand's DEXes, live: every swap as it lands" },
+  { key: "crypto", label: "Crypto", short: "Crypto", href: "/crypto", title: "Bitcoin, Ethereum and the largest coins, live" },
+  { key: "stonks", label: "Stonks", short: "Stonks", href: "/stonks", title: "The S&P 500, the Nasdaq-100 and the largest US stocks, around the clock" },
+  { key: "metals", label: "Metals", short: "Metals", href: "/metals", title: "Gold, silver, copper and more, around the clock" },
 ];
 
 /** Each Hyperliquid section's headline market. */
@@ -42,21 +43,43 @@ const LEAD: Record<SectionKey, { coin: string; name: string; dollars: boolean }>
 };
 
 export function SectionBar({ section }: { section: PageSection }) {
+  return <WithActive section={section} render={(active) => <Tabs active={active} />} />;
+}
+
+/** The sections as a phone's bottom bar's first items: each one's mark and short name. */
+export function SectionLinks({ section }: { section: PageSection }) {
+  return (
+    <WithActive
+      section={section}
+      render={(active) =>
+        TABS.map((t) => (
+          <Link key={t.key} href={t.href} className={`pn-item sec-${t.key}`} title={t.title} aria-current={t.key === active ? "page" : undefined}>
+            <SectionIcon k={t.key} />
+            <span className="pn-label">{t.short}</span>
+          </Link>
+        ))
+      }
+    />
+  );
+}
+
+/** The page's own tab; on /market, read from its URL. */
+function WithActive({ section, render }: { section: PageSection; render: (active: TabKey | null) => ReactNode }) {
   if (section === "market") {
     return (
-      <Suspense fallback={<Tabs active={null} />}>
-        <MarketTabs />
+      <Suspense fallback={render(null)}>
+        <MarketActive render={render} />
       </Suspense>
     );
   }
-  return <Tabs active={section} />;
+  return render(section);
 }
 
-/** On /market: the tab of the section the market in the URL belongs to. */
-function MarketTabs() {
+/** On /market: the section the market in the URL belongs to. */
+function MarketActive({ render }: { render: (active: TabKey | null) => ReactNode }) {
   const sym = parseMarket(useSearchParams().get("s"));
   const m = sym != null && isHl(sym) ? describeCoin(hlCoin(sym)) : null;
-  return <Tabs active={m ? sectionOf(m)?.key ?? null : null} />;
+  return render(m ? sectionOf(m)?.key ?? null : null);
 }
 
 function Tabs({ active }: { active: TabKey | null }) {

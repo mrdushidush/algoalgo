@@ -53,6 +53,8 @@ export function Header({ section }: { section: PageSection }) {
   const [beat, setBeat] = useState(false);
   const head = useRef<HTMLElement>(null);
   const [compact, setCompact] = useState(false);
+  // Phones: the controls row hides behind a button (globals.css).
+  const [ctl, setCtl] = useState(false);
 
   // Scrolled down, the section tabs drop their live lines (hysteresis, so
   // the shorter header can't flip it back).
@@ -62,6 +64,17 @@ export function Header({ section }: { section: PageSection }) {
     window.addEventListener("scroll", on, { passive: true });
     return () => window.removeEventListener("scroll", on);
   }, []);
+
+  // The phone's settings fold away once the page scrolls on, as a menu would.
+  useEffect(() => {
+    if (!ctl) return;
+    const from = window.scrollY;
+    const on = () => {
+      if (Math.abs(window.scrollY - from) > 80) setCtl(false);
+    };
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, [ctl]);
 
   // The header's height, for what sticks under it (the tapes, side lists).
   useEffect(() => {
@@ -82,7 +95,7 @@ export function Header({ section }: { section: PageSection }) {
   }, [round]);
 
   return (
-    <header className={`header ${compact ? "compact" : ""}`} ref={head}>
+    <header className={`header ${compact ? "compact" : ""}${ctl ? " ctl-open" : ""}`} ref={head}>
       <div className="header-row">
         <Link href="/" className="brand" title="Home: the whole market, live">
           <BrandMark beat={beat} />
@@ -104,6 +117,16 @@ export function Header({ section }: { section: PageSection }) {
             </span>
           )}
         </div>
+        <button
+          className="ctl-btn"
+          aria-expanded={ctl}
+          aria-controls="header-controls"
+          onClick={() => setCtl((v) => !v)}
+          title={section === "algo" ? "Filters, currency, sound and theme" : "Theme and data source"}
+          aria-label={ctl ? "Hide the settings" : "Settings"}
+        >
+          <SlidersIcon />
+        </button>
         <SearchButton />
         <Presence />
         <div className="round-box">
@@ -123,6 +146,18 @@ export function Header({ section }: { section: PageSection }) {
         {status === "live" && <div className="fill" key={round} />}
       </div>
     </header>
+  );
+}
+
+/** The phone header's settings button: three sliders. */
+function SlidersIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
+      <path d="M2 4h7M12 4h2M2 8h2M7 8h7M2 12h8M13 12h1" />
+      <circle cx="10.5" cy="4" r="1.5" />
+      <circle cx="5.5" cy="8" r="1.5" />
+      <circle cx="11.5" cy="12" r="1.5" />
+    </svg>
   );
 }
 
@@ -155,7 +190,7 @@ function Controls({ hl }: { hl: boolean }) {
   );
   if (hl) {
     return (
-      <div className="controls" style={{ paddingBottom: 10 }}>
+      <div className="controls" id="header-controls" style={{ paddingBottom: 10 }}>
         <span className="muted hl-note">
           <span className="hl-what">Perpetual futures on Hyperliquid, traded around the clock · </span>
           <a className="link" href="https://hyperliquid.xyz" target="_blank" rel="noreferrer" title="Prices and candles from Hyperliquid's public API">
@@ -168,7 +203,7 @@ function Controls({ hl }: { hl: boolean }) {
     );
   }
   return (
-    <div className="controls" style={{ paddingBottom: 10 }}>
+    <div className="controls" id="header-controls" style={{ paddingBottom: 10 }}>
       <div className="seg" role="group" aria-label="Who">
         <button aria-pressed={!p.hideBots} onClick={() => setPrefs({ hideBots: false })}>Everyone</button>
         <button aria-pressed={p.hideBots} onClick={() => setPrefs({ hideBots: true })}>Hide bots</button>

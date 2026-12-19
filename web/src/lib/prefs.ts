@@ -5,6 +5,7 @@ import type { ChartKind } from "./chart/candles";
 import type { DenomKey } from "./denom";
 
 export type Prefs = {
+  v: number; // the saved prefs' version (VERSION)
   hideBots: boolean;
   minUsd: number;
   sound: boolean;
@@ -28,7 +29,12 @@ export type Prefs = {
   chartIv: string | null;
 };
 
+// 2 (2026-12-19): everyone starts on dark once; a light theme saved before
+// this counts no more (app/layout.tsx's first-paint script reads it too).
+export const PREFS_VERSION = 2;
+
 const DEFAULTS: Prefs = {
+  v: PREFS_VERSION,
   hideBots: false,
   minUsd: 0,
   sound: false,
@@ -71,7 +77,8 @@ function load() {
   loaded = true;
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
-    state = { ...DEFAULTS, ...saved, focus: null };
+    if (saved.v !== PREFS_VERSION) delete saved.theme;
+    state = { ...DEFAULTS, ...saved, focus: null, v: PREFS_VERSION };
   } catch {
     state = DEFAULTS;
   }

@@ -1633,7 +1633,7 @@ export function PriceChart({
         <button className="chip icon-chip" onClick={screenshot} title="Save the chart as a PNG" aria-label="Save the chart as a PNG">
           <CameraIcon />
         </button>
-        <button className="chip icon-chip" onClick={toggleFull} aria-pressed={full} title={full ? "Back to the page (Esc)" : "Full screen"} aria-label={full ? "Leave full screen" : "Full screen"}>
+        <button className="chip icon-chip full-btn" onClick={toggleFull} aria-pressed={full} title={full ? "Back to the page (Esc)" : "Full screen"} aria-label={full ? "Leave full screen" : "Full screen"}>
           {full ? "✕" : <FullIcon />}
         </button>
       </div>

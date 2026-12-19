@@ -1703,3 +1703,140 @@ html[data-chart-full] .toasts { display: none; }
 .site-about code { font-size: 12px; overflow-wrap: anywhere; }
 /* Before the page's script moves it in, at the end of <body>. */
 body > .coin-about { max-width: 1648px; margin: 12px auto; }
+
+/* ---------- phones: one short header, a bottom bar, room to read ---------- */
+/* Everything here is for phone widths only: a desktop never sees the bar or
+   the settings button, and none of the rules below reach it. */
+.phone-nav, .ctl-btn { display: none; }
+@media (max-width: 640px) {
+  :root { --pn-h: 58px; }
+  /* The sticky header is one row: the mark, ALGO's price, settings, search.
+     The sections live in the bottom bar; the chat's pill too. */
+  .header .sections, .header-row .presence, .header-row .support-btn { display: none; }
+  .header-row { flex-wrap: nowrap; gap: 8px; padding-bottom: 8px; }
+  .brand { gap: 8px; font-size: 14px; flex: none; }
+  .brand-mark { width: 28px; height: 28px; }
+  .algo-hero { order: 0; width: auto; gap: 6px; min-width: 0; }
+  .algo-hero .label, .algo-chg .muted { display: none; }
+  .header .algo-logo { width: 20px !important; height: 20px !important; }
+  .algo-price { font-size: 16px; letter-spacing: -0.03em; padding: 0 4px; margin: 0 -4px; }
+  .algo-chg .delta { font-size: 11.5px; }
+  .header-row .algo-hero { overflow: hidden; }
+  .ctl-btn {
+    display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; margin-left: auto;
+    border: 1px solid var(--axis); border-radius: var(--r); background: color-mix(in srgb, var(--page) 60%, var(--surface));
+    color: var(--ink-2); cursor: pointer;
+  }
+  .ctl-btn[aria-expanded="true"] { color: var(--accent-ink); border-color: var(--accent); }
+  .header-row .search-btn { margin-left: 0; width: 36px; height: 36px; justify-content: center; padding: 0; flex: none; }
+  /* The filters, currency, sound and theme: behind the settings button, wrapped, all in view. */
+  .header .controls { display: none; }
+  .header.ctl-open .controls { display: flex; flex-wrap: wrap; overflow: visible; padding: 2px 0 10px !important; }
+  .header.ctl-open .controls .spacer { display: none; }
+
+  /* The bottom bar (PhoneNav.tsx) stands in for the tabs on the right edge. */
+  .edge-tabs { display: none; }
+  .phone-nav {
+    --sec: var(--accent);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 54;
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+    padding: 3px 4px calc(3px + env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--page) 90%, transparent); backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -10px 30px -18px rgba(0, 0, 0, 0.8);
+  }
+  html[data-chart-full] .phone-nav { display: none; }
+  .pn-item {
+    position: relative; min-width: 0; height: calc(var(--pn-h) - 6px);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    border: 0; border-radius: var(--r); background: transparent; color: var(--ink-2); cursor: pointer;
+    font: inherit; font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.02em;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .pn-item:active { background: var(--surface-2); }
+  .pn-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The page's section: lit in its color, a bar along the top edge. */
+  .pn-item[aria-current="page"] { color: var(--ink); }
+  .pn-item[aria-current="page"]::before {
+    content: ""; position: absolute; top: -4px; left: 24%; right: 24%; height: 2px; border-radius: 0 0 2px 2px;
+    background: var(--sec); box-shadow: 0 0 10px var(--sec);
+  }
+  .pn-item .sec-ico { width: 28px; height: 28px; box-shadow: none; }
+  .pn-item:not([aria-current]) .sec-ico { filter: saturate(0.55); opacity: 0.8; }
+  .pn-item[aria-current="page"] .sec-ico { box-shadow: 0 0 14px -4px var(--sec), inset 0 0 10px -6px var(--sec); }
+  .pn-item .sec-ico b { font-size: 15px; }
+  .pn-item .sec-ico svg { transform: scale(0.8); }
+  .pn-item .sec-ico .icon { width: 18px !important; height: 18px !important; }
+  .pn-ico { position: relative; display: grid; place-items: center; width: 28px; height: 28px; }
+  .pn-ico svg { width: 19px; height: 19px; }
+  .pn-saved[aria-expanded="true"], .pn-chat[aria-expanded="true"] { color: var(--accent-ink); }
+  .pn-chat { color: var(--accent-ink); }
+  .pn-count {
+    position: absolute; top: -3px; right: -9px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r);
+    background: var(--surface-3); color: var(--ink); font-size: 10px; line-height: 16px; text-align: center;
+  }
+  .pn-here {
+    position: absolute; top: -4px; right: -14px; display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 4px;
+    border-radius: var(--r); background: color-mix(in srgb, var(--good) 16%, var(--surface)); color: var(--ink);
+    border: 1px solid color-mix(in srgb, var(--good) 45%, transparent); font-size: 10px; line-height: 1;
+  }
+  .pn-here i { width: 5px; height: 5px; border-radius: 50%; background: var(--good); }
+  .pn-chat .chat-badge { position: absolute; top: -5px; right: -12px; box-shadow: 0 0 0 2px var(--page); }
+  .pn-chat.unread .pn-ico { animation: lubdub 2.2s ease-out infinite; }
+  /* Room under the page for the bar; the toasts sit above it. */
+  .app { padding-bottom: calc(var(--pn-h) + 18px + env(safe-area-inset-bottom)); }
+  .toasts { bottom: calc(var(--pn-h) + 10px + env(safe-area-inset-bottom)); }
+
+  /* Rows that swipe run to the screen's edges, so the card cut off at the
+     right reads as the next one, not as the page cut short. */
+  .tiles, .movers { margin: 0 -10px; padding: 0 10px; scroll-padding: 0 10px; }
+
+  /* Tables: the columns that fit, a little smaller. */
+  .hot .rank-col, .hot .fans-col { display: none; }
+  .hot td { font-size: 13px; }
+  .hot .asset { gap: 8px; }
+  .hot .asset .icon { width: 24px !important; height: 24px !important; }
+  /* A long ticker (an unverified one's "NAME #id") is cut short, its tag under it. */
+  .hot .asset-l1 { flex-direction: column; align-items: flex-start; gap: 1px; }
+  .hot .asset-l1 > b { display: block; max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
+  .hot .asset-l1 .tag.unverified { margin-left: 0; font-size: 9px; }
+  .hot td, .hot th { padding-left: 5px; padding-right: 5px; }
+  .hot th { letter-spacing: 0.04em; }
+  .hot .price { padding: 2px 3px; }
+  /* A coin's recent trades: smaller type, the trader's name and BOT tag tighter. */
+  .coin-trades td { font-size: 12px; }
+  .coin-trades .aname { max-width: 11ch; }
+  .coin-trades td .tag { font-size: 8.5px; padding: 0 3px; margin-left: 4px !important; }
+  .coin-trades td, .coin-trades th { padding-left: 4px; padding-right: 4px; }
+
+  /* The heartbeat's legend sat over its trace; its label says it already. */
+  .heart-legend { display: none; }
+  .card-title { flex-wrap: wrap; row-gap: 2px; }
+  .card-title > span:first-child, h2.card-title { letter-spacing: 0.07em; }
+
+  /* Bigger targets for a thumb. */
+  .seg button, .pond-ctl .seg button, .chart-bar .seg button { min-height: 32px; padding: 6px 10px; }
+  .chip:not(.auto-chip), .pond-ctl .chip, .chart-bar .chip, .chart-bar .icon-chip { min-height: 34px; padding: 6px 11px; }
+  /* Not live: the header keeps only its status dot. */
+  .header-row > .status { font-size: 0; gap: 0; flex: none; }
+
+  /* A coin's chart: drawing is for full screen (its tools show there); the
+     full-screen button comes right after the coin's name. */
+  .chart-card:not(.max) .draw-tools { display: none; }
+  .chart-bar .sym-chip { order: -2; }
+  .chart-bar .full-btn { order: -1; }
+  .chart-bar { mask-image: linear-gradient(90deg, #000 88%, transparent); padding-right: 24px; }
+}
+/* The smallest phones: ALGO's price without its 1h change, so the row fits. */
+@media (max-width: 379px) {
+  .header-row .algo-chg { display: none; }
+  /* The hot list keeps the asset, its price and its 1h move. */
+  .hot .vol-col { display: none; }
+  .hot td { font-size: 12px; }
+  .hot td .delta { font-size: 11.5px; }
+  .hot th { font-size: 10px; letter-spacing: 0.02em; }
+  .hot .asset { gap: 6px; }
+  /* A coin's recent trades: the side as its glyph alone (▲ buy, ▼ sell). */
+  .coin-trades .side { font-size: 0; }
+  .coin-trades .side > span { font-size: 13px; }
+}
