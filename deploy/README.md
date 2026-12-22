@@ -208,6 +208,24 @@ Nodely's free tier counts per IP and per UTC day ([policy](https://nodely.io/doc
 **From 2027-01-01, following alone uses an IP's whole free quota:** run it from an IP of its own,
 or with a paid Nodely token.
 
+### A fallback node
+
+With `ADX_FALLBACK_ALGOD_URL` set, a pause (a 403 or a cap) doesn't stop the page: blocks, and the
+few state reads made while following, come from that node until the source answers again. The source
+is tried once at the end of each pause. Any mainnet algod does; it needn't be archival, since only
+rounds near the tip are read from it.
+
+- **What it's asked:** a long-poll and a block per round (~0.7 requests a second, and at most
+  `ADX_FALLBACK_MAX_RATE`, 2), half a second after each commit, when a node is least busy.
+- **If it's down too,** the app asks again every 30 s. If it no longer holds the round needed (a
+  non-archival node keeps about the last 1000), the app waits for the source, as without a fallback.
+- **Backfills never use it,** and neither do the compatible API's background reads.
+- **To leave quota for others on the IP,** set `ADX_DAILY_GB` below what Nodely allows: at the cap
+  the app moves to the fallback before anyone is refused.
+- `/health` shows it under `fallback` (`active`, and its requests and bytes today).
+
+Give the app the node's ordinary API token, never its admin token.
+
 ## Backfill
 
 - **The cost:** 90 days of blocks is ~2.8 M requests and ~180 GB gzipped. That is over a month of

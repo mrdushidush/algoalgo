@@ -8,6 +8,10 @@ same IP: so a daily cap pauses us until 00:00 UTC before we eat the others'
 share, and a 403 (Nodely's "daily quota exceeded", or a burst refused)
 pauses us too, longer for each in a row (Usage.refused), instead of piling
 up refused requests, which count toward the quota.
+
+With a fallback (a second algod), what the paused source would have been
+asked goes there instead, so the follower keeps up. The source is tried
+again as each pause ends, and used again from its first answer.
 """
 
 import asyncio
@@ -72,6 +76,8 @@ class Usage:
         """A 403: pause, longer for each in a row. Returns until when."""
         self._roll()
         now = time.time() if now is None else now
+        if now < self.refused_until:
+            return self.refused_until  # sent alongside the one that paused us
         pause = min(self.REFUSED_FIRST * 2 ** self.refusals, self.REFUSED_MAX)
         self.refusals += 1
         self.refused_until = now + pause
@@ -100,6 +106,14 @@ class Usage:
             raise BudgetExhausted(f"daily cap of {self.max_bytes / 1e9:.2f} GB reached",
                                   next_utc_midnight(now))
 
+    def resumes_at(self) -> float:
+        """When the source may be asked again (now, if it isn't paused)."""
+        try:
+            self.check()
+        except BudgetExhausted as e:
+            return e.until
+        return time.time()
+
     def add(self, nbytes: int) -> None:
         self._roll()
         self.requests += 1
@@ -125,9 +139,17 @@ class Usage:
 
 
 class Algod:
+    # The fallback failed (restarting, say): ask it again this soon, not when
+    # the source's own pause ends.
+    FALLBACK_RETRY = 30.0
+    # A block the fallback lacks this far below its tip isn't late: the node
+    # doesn't keep it (a non-archival algod holds about the last 1000).
+    FALLBACK_GONE = 10
+
     def __init__(self, url: str, token: str = "", timeout: float = 20.0,
                  usage: Usage | None = None, transport: httpx.AsyncBaseTransport | None = None,
-                 max_rate: float = 0.0):
+                 max_rate: float = 0.0, fallback: "Algod | None" = None,
+                 settle: float = 0.5):
         headers = {"X-Algo-API-Token": token} if token else {}
         self.usage = usage or Usage()
         self._http = httpx.AsyncClient(
@@ -141,9 +163,16 @@ class Algod:
         # requests refused.
         self._interval = 1.0 / max_rate if max_rate > 0 else 0.0
         self._next_at = 0.0
+        self.fallback = fallback
+        self.on_fallback = False   # the last answer came from it
+        # Seconds between the fallback's new round and our reads of it: a node
+        # is busiest right after a commit, and others may depend on this one.
+        self._settle = settle
 
     async def close(self) -> None:
         await self._http.aclose()
+        if self.fallback is not None:
+            await self.fallback.close()
 
     async def _paced(self) -> None:
         if not self._interval:
@@ -155,6 +184,36 @@ class Algod:
             await asyncio.sleep(at - now)
 
     async def _get(self, path: str, params: dict | None = None,
+                   timeout: float | None = None) -> httpx.Response | None:
+        """From the source, or from the fallback while the source is paused."""
+        try:
+            r = await self._ask(path, params, timeout)
+        except BudgetExhausted as e:
+            if self.fallback is None:
+                raise
+            return await self._ask_fallback(e, path, params, timeout)
+        if self.on_fallback:
+            self.on_fallback = False
+            log.info("the source answers again: done with the fallback")
+        return r
+
+    async def _ask_fallback(self, paused: BudgetExhausted, path: str, params: dict | None,
+                            timeout: float | None) -> httpx.Response | None:
+        try:
+            r = await self.fallback._ask(path, params, timeout, tries=2)
+        except (httpx.HTTPError, BudgetExhausted) as e:
+            # Its URL may be private: name the error, not the address.
+            what = (f"HTTP {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError)
+                    else type(e).__name__)
+            raise BudgetExhausted(f"{paused.reason}, and the fallback failed ({what})",
+                                  min(paused.until, time.time() + self.FALLBACK_RETRY)) from e
+        if not self.on_fallback:
+            self.on_fallback = True
+            log.warning("reading from the fallback until the source answers (%s; next try %s UTC)",
+                        paused.reason, time.strftime("%H:%M:%S", time.gmtime(paused.until)))
+        return r
+
+    async def _ask(self, path: str, params: dict | None = None,
                    timeout: float | None = None, tries: int = 4) -> httpx.Response | None:
         delay = 0.5
         for attempt in range(tries):
@@ -201,11 +260,17 @@ class Algod:
         r = await self._get(f"/v2/status/wait-for-block-after/{rnd}", timeout=40)
         if r is None:
             return await self.last_round()
+        if self.on_fallback and self._settle:
+            await asyncio.sleep(self._settle)
         return r.json()["last-round"]
 
     async def block(self, rnd: int) -> bytes | None:
         """Raw msgpack of a block with apply data; None if not made yet."""
         r = await self._get(f"/v2/blocks/{rnd}", params={"format": "msgpack"})
+        if r is None and self.on_fallback and await self.last_round() - rnd >= self.FALLBACK_GONE:
+            if self.on_fallback:
+                raise BudgetExhausted(f"the fallback no longer has round {rnd}",
+                                      max(self.usage.resumes_at(), time.time() + 1))
         return None if r is None else r.content
 
     async def asset(self, asset_id: int) -> dict | None:

@@ -36,6 +36,9 @@ log = logging.getLogger(__name__)
 ROUND_SECONDS = 2.8
 # Within this many rounds of the tip, blocks go out to the page as they come.
 LIVE_LAG = 3
+# A round the source says exists but the node that answered doesn't have yet
+# (one behind a balancer, or the fallback a block behind): ask again after this.
+NOT_YET_SECONDS = 0.5
 # A follower whose last block is older than this (chain time) isn't live,
 # whatever stopped it: a source outage, a round that keeps failing, a pause
 # at the day's budget, a crash. Blocks come every ~2.8 s.
@@ -323,8 +326,9 @@ class Ingest:
                 try:
                     for r, task in zip(range(rnd, end + 1), tasks):
                         raw = await task
-                        if raw is None:
-                            break  # not made yet at this node
+                        if raw is None:  # not made yet at this node
+                            await asyncio.sleep(NOT_YET_SECONDS)
+                            break
                         await self._handle(r, raw)
                         rnd = r + 1
                 finally:

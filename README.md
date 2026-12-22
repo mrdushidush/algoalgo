@@ -86,6 +86,8 @@ Settings (env or a gitignored `.env` at the repo root, all optional):
 | Variable | Default |
 |---|---|
 | `ADX_ALGOD_URL` | `https://mainnet-api.4160.nodely.dev` |
+| `ADX_FALLBACK_ALGOD_URL`, `ADX_FALLBACK_ALGOD_TOKEN` | empty: none. A second algod, read only while the first one is paused (a 403 or a daily cap) |
+| `ADX_FALLBACK_MAX_RATE` | `2`: requests a second to it at most |
 | `ADX_DSN` | empty: no database |
 | `ADX_MAX_CATCHUP_ROUNDS` | `30857` (a day; past it, restart near the tip and leave the gap to `adx backfill --gaps`) |
 | `ADX_FETCH_CONCURRENCY` | `6` (blocks fetched at once) |

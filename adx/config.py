@@ -38,6 +38,14 @@ class Settings:
     algod_url: str = field(default_factory=lambda: _env(
         "ALGOD_URL", "https://mainnet-api.4160.nodely.dev"))
     algod_token: str = field(default_factory=lambda: _env("ALGOD_TOKEN", ""))
+    # A second algod, asked only while the first is paused (a 403, or a daily
+    # cap below): the follower keeps up instead of stopping. Empty: none. Any
+    # node on mainnet does, archival or not (what it's asked is at the tip).
+    # At most `fallback_max_rate` requests a second (following takes ~0.7).
+    fallback_algod_url: str = field(default_factory=lambda: _env("FALLBACK_ALGOD_URL", "").strip())
+    fallback_algod_token: str = field(default_factory=lambda: _env(
+        "FALLBACK_ALGOD_TOKEN", "").strip())
+    fallback_max_rate: float = field(default_factory=lambda: float(_env("FALLBACK_MAX_RATE", "2")))
     # Postgres + TimescaleDB, e.g. postgresql://adx:...@127.0.0.1:5433/adx.
     # Empty: no database; the live state is in memory only.
     dsn: str = field(default_factory=lambda: _env("DSN", ""))

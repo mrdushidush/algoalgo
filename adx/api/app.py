@@ -147,7 +147,10 @@ def create_app(settings: Settings) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         algod = Algod(settings.algod_url, settings.algod_token, usage=Usage(
-            settings.daily_requests, int(settings.daily_gb * 1e9)), max_rate=settings.max_rate)
+            settings.daily_requests, int(settings.daily_gb * 1e9)), max_rate=settings.max_rate,
+            fallback=(Algod(settings.fallback_algod_url, settings.fallback_algod_token,
+                            max_rate=settings.fallback_max_rate)
+                      if settings.fallback_algod_url else None))
         store = await Store.open(settings.dsn) if settings.dsn else None
         donate = donation_address(settings.donation_address)
         ingest = Ingest(algod, settings.data_dir, settings.warm_start_seconds,
@@ -312,6 +315,8 @@ def create_app(settings: Settings) -> FastAPI:
             "history": ing.source,          # "database" (rebuilt) or "chain" (replayed)
             "resumed_from": ing.resumed_from,
             "source_today": ing.algod.usage.public(),
+            "fallback": ({"active": ing.algod.on_fallback, **ing.algod.fallback.usage.public()}
+                         if ing.algod.fallback is not None else None),
             "names": ing.names.stats(),
             "enrich": (app.state.enricher.stats()
                        if getattr(app.state, "enricher", None) else None),
