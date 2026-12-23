@@ -54,6 +54,7 @@ export function CoinTrades({ id }: { id: number }) {
           const j = (await res.json()) as { swaps: Row[]; meta: Record<string, Meta>; names?: Record<string, AddrName> };
           if (!dead) {
             live.addNames(j.names);
+            live.addMeta(j.meta);
             setRows(j.swaps);
             setMeta(j.meta ?? {});
             setErr("");

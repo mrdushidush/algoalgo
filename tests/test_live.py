@@ -427,3 +427,14 @@ def test_a_rebuild_knows_the_prices_before_its_first_block(tmp_path):
     at(21_600)
     m2.on_block(1, ts + 3590, 1, [_hop(1, ALGO, 10**6, FOLKS, 40_000)])
     assert _c1h(m2) == pytest.approx(-0.1)
+
+
+def test_the_dollar_coins_page_has_its_numbers(tmp_path):
+    # USDC's page read "no trades in the last hour" beside its own trades.
+    m, at = _folks_market(tmp_path)
+    at(24_000)
+    ev = m.on_block(1, 1796326020, 1, [_hop(1, USDC, 25 * 10**6, ALGO, 250 * 10**6)])
+    for assets in (ev["assets"], m.snapshot()["assets"]):
+        u = assets[USDC]
+        assert (u["p"], u["n"], u["v"], u["s"]) == (1.0, 1, 25.0, 25.0)
+        assert u["d"] is None           # no pool sets a dollar's price

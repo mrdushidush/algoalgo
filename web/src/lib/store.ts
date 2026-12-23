@@ -137,6 +137,13 @@ class LiveStore {
     if (merged) this.set({ names: merged });
   }
 
+  /** Assets the feed hasn't named (a coin not traded this hour, opened from
+   * the search or the table): their names, for its page's title. */
+  addMeta(meta: Record<number, Meta> | undefined) {
+    const fresh = Object.entries(meta ?? {}).filter(([id]) => !this.state.meta[+id]);
+    if (fresh.length) this.set({ meta: { ...this.state.meta, ...keyed(Object.fromEntries(fresh)) } });
+  }
+
   private mergeNames(names: Record<string, AddrName> | undefined): Record<string, AddrName> | null {
     if (!names) return null;
     const keys = Object.keys(names);
@@ -254,7 +261,7 @@ class LiveStore {
       trades: s.trades.slice().reverse().slice(0, MAX_TRADES),
       events: (s.events ?? []).slice().reverse().slice(0, MAX_EVENTS),
       assets: keyed(s.assets),
-      meta: keyed(s.meta),
+      meta: { ...this.state.meta, ...keyed(s.meta) },
       totals: s.totals,
       lastBlockAt: performance.now(),
       names: this.mergeNames(s.names) ?? this.state.names,

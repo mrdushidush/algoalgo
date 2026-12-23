@@ -5,6 +5,7 @@
 // (chart/SymbolSearch.tsx), which typing a ticker on a chart also opens.
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { SearchIcon } from "./chart/parts";
 import { SymbolSearch } from "./chart/SymbolSearch";
 
@@ -36,7 +37,10 @@ export function SearchButton() {
         <span className="search-label">Search coins &amp; pairs</span>
         <kbd>/</kbd>
       </button>
-      {open && <SymbolSearch initial="" close={() => setOpen(false)} />}
+      {/* Not in the header: its backdrop-filter makes a fixed box inside it
+          fixed to the header, so the search's backdrop covered that alone and
+          a tap beside the box opened the coin under it. */}
+      {open && createPortal(<SymbolSearch initial="" close={() => setOpen(false)} />, document.fullscreenElement ?? document.body)}
     </>
   );
 }

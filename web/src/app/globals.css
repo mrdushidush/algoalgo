@@ -1091,6 +1091,14 @@ a.brand { color: inherit; }
 }
 .sym-in { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
 .sym-in input { flex: 1; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; outline: none; }
+/* Esc where there's a keyboard, a cross where there's a finger. */
+.sym-x { flex: none; border: 0; padding: 4px; background: transparent; color: var(--ink-2); cursor: pointer; display: inline-grid; place-items: center; }
+.sym-x svg { display: none; }
+@media (hover: none) {
+  .sym-x { width: 36px; height: 36px; margin: -6px -8px -6px 0; }
+  .sym-x svg { display: block; }
+  .sym-x kbd { display: none; }
+}
 .sym-list { max-height: min(420px, 60vh); overflow-y: auto; padding: 4px; display: grid; }
 .sym-row {
   display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: var(--r);
@@ -1705,10 +1713,12 @@ html[data-chart-full] .toasts { display: none; }
 body > .coin-about { max-width: 1648px; margin: 12px auto; }
 
 /* ---------- phones: one short header, a bottom bar, room to read ---------- */
-/* Everything here is for phone widths only: a desktop never sees the bar or
-   the settings button, and none of the rules below reach it. */
+/* Everything here is for phones only, held upright or (this first part, the
+   header and the bar) on their side, too wide for a width rule: short, and
+   touched. A desktop never sees the bar or the settings button, and none of
+   the rules below reach it. */
 .phone-nav, .ctl-btn { display: none; }
-@media (max-width: 640px) {
+@media (max-width: 640px), (max-height: 500px) and (pointer: coarse) {
   :root { --pn-h: 58px; }
   /* The sticky header is one row: the mark, ALGO's price, settings, search.
      The sections live in the bottom bar; the chat's pill too. */
@@ -1786,7 +1796,22 @@ body > .coin-about { max-width: 1648px; margin: 12px auto; }
   /* Room under the page for the bar; the toasts sit above it. */
   .app { padding-bottom: calc(var(--pn-h) + 18px + env(safe-area-inset-bottom)); }
   .toasts { bottom: calc(var(--pn-h) + 10px + env(safe-area-inset-bottom)); }
-
+  /* Not live: the header keeps only its status dot. */
+  .header-row > .status { font-size: 0; gap: 0; flex: none; }
+}
+/* On its side: a lower bar, each name beside its icon, and what the narrow
+   header's own rules (above, max-width 640px) hide. */
+@media (min-width: 641px) and (max-height: 500px) and (pointer: coarse) {
+  :root { --pn-h: 42px; }
+  .header { padding-top: 5px; }
+  .header-row { padding-bottom: 5px; }
+  .pn-item { flex-direction: row; gap: 10px; font-size: 11px; }
+  .round-box, .algo-spark, .search-btn .search-label, .search-btn kbd,
+  .header-row > .status.live, .brand .live-tag { display: none; }
+  .search-btn { min-width: 0; }
+  .sym-back { padding-top: 8px; }
+}
+@media (max-width: 640px) {
   /* Rows that swipe run to the screen's edges, so the card cut off at the
      right reads as the next one, not as the page cut short. */
   .tiles, .movers { margin: 0 -10px; padding: 0 10px; scroll-padding: 0 10px; }
@@ -1817,8 +1842,6 @@ body > .coin-about { max-width: 1648px; margin: 12px auto; }
   /* Bigger targets for a thumb. */
   .seg button, .pond-ctl .seg button, .chart-bar .seg button { min-height: 32px; padding: 6px 10px; }
   .chip:not(.auto-chip), .pond-ctl .chip, .chart-bar .chip, .chart-bar .icon-chip { min-height: 34px; padding: 6px 11px; }
-  /* Not live: the header keeps only its status dot. */
-  .header-row > .status { font-size: 0; gap: 0; flex: none; }
 
   /* A coin's chart: drawing is for full screen (its tools show there); the
      full-screen button comes right after the coin's name. */

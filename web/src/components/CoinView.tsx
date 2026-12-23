@@ -14,9 +14,9 @@ import { fmtPx, fmtVal, USD, useDenom } from "@/lib/denom";
 import { fmtAmount, fmtInt, loraAsset, tickerOf } from "@/lib/format";
 import { chgIn, pairHref, pairTicker, pxIn } from "@/lib/pairs";
 import { setPrefs } from "@/lib/prefs";
-import { useLive } from "@/lib/store";
+import { API_URL, useLive } from "@/lib/store";
 import { useTween } from "@/lib/tween";
-import { ALGO, USD_STABLES } from "@/lib/types";
+import { ALGO } from "@/lib/types";
 import { AssetIcon, Unverified } from "./AssetIcon";
 import { BookmarkButton } from "./Bookmarks";
 import { Boundary } from "./Boundary";
@@ -81,16 +81,38 @@ export function CoinView({ id }: { id: number }) {
   const bm = mark(String(id), own(q) ? q : null);
 
   // The server's summary of this coin (adx/api/seo.py), sent at the end of
-  // the page for crawlers that run no JavaScript: moved in under the trades,
-  // or dropped if it's another coin's (the page opened on one coin, then
-  // moved to this one without a load). The slot has no children of React's,
-  // so React never touches what's moved in; it goes with the slot.
+  // the page for crawlers that run no JavaScript: moved in under the trades.
+  // Opened from another page there is none (or another coin's, dropped): the
+  // same block is asked for. The slot has no children of React's, so React
+  // never touches what's moved in; it goes with the slot.
   const aboutSlot = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = document.getElementById("adx-about");
-    if (!el) return;
-    if (el.dataset.id === String(id) && aboutSlot.current) aboutSlot.current.appendChild(el);
-    else el.remove();
+    if (el?.dataset.id === String(id) && aboutSlot.current) {
+      aboutSlot.current.appendChild(el);
+      return;
+    }
+    el?.remove();
+    let dead = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async (tries: number) => {
+      try {
+        const res = await fetch(`${API_URL}/v1/assets/${id}/about`);
+        if (res.status === 404) return; // in no pool we follow
+        if (!res.ok) throw new Error(`the API said ${res.status}`);
+        const { html } = (await res.json()) as { html: string };
+        // The server's own HTML, its names escaped (seo.py about_html).
+        const block = new DOMParser().parseFromString(html, "text/html").getElementById("adx-about");
+        if (!dead && block) aboutSlot.current?.replaceChildren(document.importNode(block, true));
+      } catch {
+        if (!dead && tries > 1) timer = setTimeout(() => void ask(tries - 1), 6000);
+      }
+    };
+    void ask(4);
+    return () => {
+      dead = true;
+      clearTimeout(timer);
+    };
   }, [id]);
 
   // Watching this coin: the server counts it, the tape shows only its trades.
@@ -116,7 +138,6 @@ export function CoinView({ id }: { id: number }) {
 
   const known = !!(a || m);
   const tot = a ? a.b + a.s || 1 : 1;
-  const stable = USD_STABLES.has(id) || id === ALGO;
   const priceAlgo = a?.pa ?? (a?.p != null && algoUsd ? a.p / algoUsd : null);
 
   return (
@@ -199,7 +220,7 @@ export function CoinView({ id }: { id: number }) {
                   </span>
                 }
               />
-              <Stat k={d.key === "ALGO" ? "Price in USD" : "Price in ALGO"} v={d.key === "ALGO" ? fmtPx(USD, a?.p) : priceAlgo != null && !stable ? `Ⱥ${fmtAmount(priceAlgo)}` : "—"} />
+              <Stat k={d.key === "ALGO" ? "Price in USD" : "Price in ALGO"} v={d.key === "ALGO" ? fmtPx(USD, a?.p) : priceAlgo != null && id !== ALGO ? `Ⱥ${fmtAmount(priceAlgo)}` : "—"} />
               <Stat k="Priced on a pool with" v={a?.d != null ? `${fmtAmount(a.d)} ALGO` : "—"} />
               <Stat k="Decimals" v={m ? String(m.decimals) : "—"} />
             </div>

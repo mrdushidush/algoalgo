@@ -16,7 +16,7 @@ import { useAssetTable, useSparks, type TableData, type TableRow } from "@/lib/a
 import { coinHref } from "@/lib/coin";
 import { fmtPx, fmtVal, USD, useDenom, type Denom } from "@/lib/denom";
 import { fmtInt, tickerOf } from "@/lib/format";
-import { useLive } from "@/lib/store";
+import { live, useLive } from "@/lib/store";
 import { ALGO, type AssetSum, type Meta } from "@/lib/types";
 import { AssetIcon, Unverified } from "./AssetIcon";
 import { Delta } from "./Delta";
@@ -218,11 +218,11 @@ export function AssetTable({ page = false }: { page?: boolean }) {
       setDir(col.first ?? "desc");
     }
   };
-  // Phones show the asset, its price, its 24h and one more column: the one
-  // sorted by, or TVL (which the rank stands for).
+  // Phones show the asset, its price, its 24h and one more column: TVL, or
+  // the one sorted by if it isn't among those.
   const optCls = (c: (typeof COLS)[number]) => {
     if (c.k === "rank") return "opt";
-    if (c.k === "tvl") return sort === "rank" || sort === "tvl" ? "" : "opt";
+    if (c.k === "tvl") return COLS.find((x) => x.k === sort)?.opt && sort !== "rank" ? "opt" : "";
     return c.opt && c.k !== sort ? "opt" : "";
   };
   const total = shown.length;
@@ -269,8 +269,10 @@ export function AssetTable({ page = false }: { page?: boolean }) {
               const line = weekLine(sparks.data?.lines, id, dd);
               const up = line ? (line[line.length - 1] ?? 0) >= (line.find((v) => v != null) ?? 0) : true;
               const href = coinHref(id);
+              // The feed may not know a quiet coin's name: its page's title.
+              const named = () => s.m && live.addMeta({ [id]: s.m });
               return (
-                <tr key={id} onClick={() => router.push(href)} title="Open its page">
+                <tr key={id} onClickCapture={named} onClick={() => router.push(href)} title="Open its page">
                   <td className={`num muted ${optCls(COLS[0])}`}>{s.r.rank}</td>
                   <td>
                     <div className="asset">

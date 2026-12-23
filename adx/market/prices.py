@@ -158,7 +158,8 @@ class Prices:
             if a in settled:
                 continue        # an older, lower ranked entry
             rank, depth, px, _ = best.pop(a)
-            settled[a] = Price(px, px * au, depth)
+            # A dollar is a dollar, not 0.9999999999999999 from the division.
+            settled[a] = Price(px, 1.0 if a in USD_STABLES else px * au, depth)
             per_unit = px / unit(a)                 # ALGO per base unit of a
             for addr in by_asset.get(a, ()):
                 p = pools[addr]

@@ -402,7 +402,9 @@ class LiveMarket:
             self._prune(minute)
 
         # A new minute moves every asset's hour window: send them all.
-        assets = (set(self.stats) if new_minute else touched | DENOM_ASSETS) - {ALGO} - USD_STABLES
+        # The dollar coins too, for their own pages: the page's lists leave
+        # them out themselves.
+        assets = (set(self.stats) if new_minute else touched | DENOM_ASSETS) - {ALGO}
         return {
             "t": "block",
             **block,
@@ -592,10 +594,7 @@ class LiveMarket:
             "blocks": list(self.blocks),
             "trades": list(self.trades)[-200:],
             "events": list(self.events)[-100:],
-            "assets": {
-                a: st.summary(minute) for a, st in self.stats.items()
-                if a not in USD_STABLES
-            },
+            "assets": {a: st.summary(minute) for a, st in self.stats.items()},
             "meta": self._meta(ids),
             "totals": self.totals(),
         }

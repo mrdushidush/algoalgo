@@ -198,3 +198,13 @@ async def test_head_requests_cost_a_visitor_nothing(tmp_path):
         assert {(await c.head(f"/coin?id={X}")).status_code for _ in range(20)} == {405}
         got = [(await c.get(f"/coin?id={X}")).status_code for _ in range(3)]
         assert got == [200, 200, 429]
+
+
+async def test_the_about_block_alone_is_the_one_the_page_carries(tmp_path):
+    page, about, none = await get(deep_market(), tmp_path, f"/coin?id={X}",
+                                  f"/v1/assets/{X}/about", "/v1/assets/4242/about")
+    assert about.status_code == 200 and about.json()["asset"] == X
+    html = about.json()["html"]
+    assert html.startswith(f'<section id="adx-about" data-id="{X}"')
+    assert html.endswith("</section>") and html in page.text
+    assert none.status_code == 404

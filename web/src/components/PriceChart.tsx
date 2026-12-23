@@ -462,14 +462,15 @@ export function PriceChart({
       lo = rows[n - 1].c * 0.99;
       hi = rows[n - 1].c * 1.01;
     }
+    // Flat but for rounding (USDC at 0.9999999999999999): a flat line, not
+    // that noise stretched over the whole pane.
+    if (hi - lo <= hi * 1e-9) {
+      lo *= 0.998;
+      hi *= 1.002;
+    }
     const tr = (p: number) => (log ? Math.log10(Math.max(p, 1e-300)) : p);
     const inv = (v: number) => (log ? 10 ** v : v);
     let L = tr(lo), Hh = tr(hi);
-    if (Hh === L) {
-      const d = Math.abs(Hh) * 0.002 || 1e-9;
-      Hh += d;
-      L -= d;
-    }
     const pad = (Hh - L) * 0.08;
     L -= pad;
     Hh += pad;

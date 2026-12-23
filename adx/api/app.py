@@ -11,6 +11,7 @@ ADX_COMPAT_PREFIX (/api) a drop-in for Vestige's v4 API (adx.api.compat).
                                      watches and likes (adx.social), and chats
                                      (adx.chat: one room, its last messages with hello)
     GET  /v1/assets/{id}/swaps       its latest swaps, with assets' and traders' names
+    GET  /v1/assets/{id}/about       its About block, as its page carries it (adx.api.seo)
     GET  /v1/assets/{id}/candles     OHLC + volume, in USD or ALGO (needs the database)
     GET  /v1/assets/window           the pond's day and week (needs the database)
     GET  /v1/assets/table            every asset in a known pool: prices, changes, volume,
@@ -480,6 +481,7 @@ def create_app(settings: Settings) -> FastAPI:
     if settings.site_dir is not None and site.coin() is None:
         log.error("ADX_SITE_DIR has no coin.html: /coin answers 503 (the site's plain file)")
     page_cache = TTLCache(60.0, 1024, max_bytes=16 << 20)
+    about_cache = TTLCache(60.0, 1024, max_bytes=4 << 20)
     sitemap_cache = TTLCache(600.0, 1)
 
     def page(text: str, status: int = 200) -> Response:
@@ -487,6 +489,29 @@ def create_app(settings: Settings) -> FastAPI:
         if status == 503:
             headers["Retry-After"] = "30"
         return Response(text, status, headers, media_type="text/html; charset=utf-8")
+
+    def described(rows, ing: Ingest, aid: int | None) -> "seo.Coin | None":
+        r = rows.get(aid) if aid is not None else None
+        return seo.describe(r, ing, seo.listed_names(rows, ing.assets)) if r is not None else None
+
+    @app.get("/v1/assets/{asset_id}/about")
+    async def asset_about(asset_id: int = Path(ge=0, lt=2**63)):
+        """The coin page's About block (adx.api.seo.about_html), for a page
+        opened from another one: a loaded page already carries its own. 404:
+        no pool we follow holds the asset."""
+        out = about_cache.get(asset_id)
+        if out is not None:
+            return out
+        ing: Ingest = app.state.ingest
+        try:
+            coin = described(await table_state.assets(ing), ing, asset_id)
+        except Busy:
+            raise HTTPException(503, "busy: try again shortly", {"Retry-After": "5"}) from None
+        if coin is None:
+            raise HTTPException(404, "not in a pool we follow")
+        out = _json({"asset": asset_id, "html": seo.about_html(coin, int(time.time()))})
+        about_cache.put(asset_id, out)
+        return out
 
     @app.get("/coin", include_in_schema=False)
     @app.get("/coin.html", include_in_schema=False)
@@ -508,9 +533,7 @@ def create_app(settings: Settings) -> FastAPI:
             rows = await table_state.assets(ing)
         except Busy:
             return page(template[1], 503)
-        r = rows.get(aid) if aid is not None else None
-        coin = (seo.describe(r, ing, seo.listed_names(rows, ing.assets))
-                if r is not None else None)
+        coin = described(rows, ing, aid)
         out = page(seo.coin_page(template[1], url, coin, int(time.time())))
         if coin is not None:    # made-up ids don't take a known coin's place
             page_cache.put(key, out)
