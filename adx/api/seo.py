@@ -35,7 +35,7 @@ from pathlib import Path
 from adx.api.compat import Row, pool_value_algo
 from adx.decode.swap import (PACT_V2_PROTOCOLS, PROTOCOL_NAMES, PROTOCOL_PACT,
                              PROTOCOL_PACT_STABLE, PROTOCOL_TINYMAN_V2)
-from adx.market.assets import ALGO
+from adx.market.assets import ALGO, USDC
 
 MIN_TVL_USD = 1000.0     # the page's own line between a coin and dust
 TOP_POOLS = 5            # pools named in a coin's About block
@@ -197,16 +197,27 @@ TRADE_APPS = {PROTOCOL_TINYMAN_V2: "tinyman", PROTOCOL_PACT: "pact", PROTOCOL_PA
               **dict.fromkeys(PACT_V2_PROTOCOLS, "pact")}
 
 
+# What most people hold: a pool with one of these is linked before a deeper
+# one with another coin, unless it holds under this share of that one's value.
+TRADE_WITH = (ALGO, USDC)
+TRADE_WITH_SHARE = 0.1
+
+
 def trade_at(aid: int, ing) -> dict | None:
-    """Where the coin trades deepest among the DEXes the page links to: the
-    app and the asset it's bought with there ({"dex": "pact", "with": 0})."""
+    """Where to trade the coin among the DEXes the page links to: the app and
+    the asset it's bought with there ({"dex": "pact", "with": 0}). Its deepest
+    pool with ALGO or USDC, or its deepest of all if those are tiny beside it."""
     best, out = 0.0, None
+    held, held_out = 0.0, None
     for p in ing.pools.of(aid):
         app = TRADE_APPS.get(p.protocol_id)
         value = pool_value_algo(p, ing.prices) if app else 0.0
+        other = p.other(aid)
         if value > best:
-            best, out = value, {"dex": app, "with": p.other(aid)}
-    return out
+            best, out = value, {"dex": app, "with": other}
+        if value > held and other in TRADE_WITH:
+            held, held_out = value, {"dex": app, "with": other}
+    return held_out if held_out and held >= TRADE_WITH_SHARE * best else out
 
 
 def numbers(c: Coin, r: Row, ing) -> dict:

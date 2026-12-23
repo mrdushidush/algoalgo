@@ -887,7 +887,8 @@ a.brand { color: inherit; }
 /* The key numbers, a row of their own under the price. */
 .coin-key { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 36px; padding-top: 14px; border-top: 1px solid var(--border); }
 .coin-key .stat { padding: 0; border: 0; }
-.coin-buy { margin-left: auto; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+/* Right after the numbers: at the row's far end the chat's intro covered it. */
+.coin-buy { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
 .coin-buy .chip { text-decoration: none; padding: 7px 14px; font-size: 13px; }
 .coin-warn { order: -1; max-width: 34ch; font-size: 12px; line-height: 1.35; color: var(--ink-2); }
 .pitch { margin: 0; font-size: 14px; color: var(--ink-2); }

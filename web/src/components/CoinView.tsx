@@ -198,7 +198,7 @@ export function CoinView({ id }: { id: number }) {
           <Stat k="Age" v={fmtAge(n?.created, now)} title={n?.created ? `Created ${new Date(n.created * 1000).toISOString().slice(0, 10)}` : undefined} />
           {n?.trade && (
             <div className="coin-buy">
-              <a className="chip primary" href={tradeHref(id, n.trade)} target="_blank" rel="noopener noreferrer" title="Opens the DEX where it has its deepest pool. You trade there, with your own wallet.">
+              <a className="chip primary" href={tradeHref(id, n.trade)} target="_blank" rel="noopener noreferrer" title="Opens the DEX's own site. You trade there, with your own wallet.">
                 Trade on {n.trade.dex === "pact" ? "Pact" : "Tinyman"} ↗
               </a>
               {!n.listed && <span className="coin-warn">⚠ Unverified: anyone can copy a name. Check that the id is {id}.</span>}

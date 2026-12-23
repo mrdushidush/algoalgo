@@ -11,7 +11,8 @@ import httpx
 from adx.api import seo
 from adx.api.app import create_app
 from adx.db.store import Busy
-from adx.decode.swap import PROTOCOL_PACT, PROTOCOL_STAMM_V2, PROTOCOL_TINYMAN_V1_1
+from adx.decode.swap import (PROTOCOL_PACT, PROTOCOL_STAMM_V2, PROTOCOL_TINYMAN_V1_1,
+                             PROTOCOL_TINYMAN_V2)
 from adx.market.assets import ALGO, USDC
 from adx.market.pools import Pool
 from tests.test_compat import T0, X, Y, FakeStore, addr, market, settings
@@ -227,3 +228,21 @@ async def test_the_key_numbers_and_where_it_trades_deepest(tmp_path):
     for p in [p for p in ing.pools.of(Z)]:
         p.protocol_id = PROTOCOL_STAMM_V2
     assert seo.trade_at(Z, ing) is None
+
+
+async def test_the_trade_link_prefers_a_pool_with_algo_or_usdc():
+    """A deeper pool with a coin few hold doesn't win, unless the ALGO one is
+    tiny beside it."""
+    ing = deep_market()                      # X/ALGO on Pact: 20k ALGO
+    # Z well priced: a pool counts no deeper than the price of what it holds.
+    ing.pools.add(Pool(addr(9), PROTOCOL_PACT, 9, Z, ALGO, 200_000 * 10**6, 400_000 * 10**6, 10, T0))
+    odd = Pool(addr(8), PROTOCOL_TINYMAN_V2, 8, X, Z, 40_000 * 10**6, 40_000 * 10**6, 10, T0)
+    ing.pools.add(odd)
+    ing.prices.refresh()
+    share = seo.pool_value_algo(next(p for p in ing.pools.of(X) if p.protocol_id == PROTOCOL_PACT),
+                                ing.prices) / seo.pool_value_algo(odd, ing.prices)
+    assert seo.TRADE_WITH_SHARE < share < 1
+    assert seo.trade_at(X, ing) == {"dex": "pact", "with": ALGO}
+    odd.reserve_a = odd.reserve_b = 80_000 * 10**6
+    ing.prices.refresh()
+    assert seo.trade_at(X, ing) == {"dex": "tinyman", "with": Z}
