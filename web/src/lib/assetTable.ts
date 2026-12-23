@@ -25,6 +25,7 @@ export type TableRow = {
   fdv: number | null; // total supply × price; null: past 1000× TVL
   circ: number | null; // whole units outside its reserve
   supply: number | null; // whole units
+  created: number | null; // unix s; null: not known yet
 };
 
 export type TableData = { ts: number; algoUsd: number | null; rows: TableRow[]; meta: Record<number, Meta> };

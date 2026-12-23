@@ -496,20 +496,23 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/v1/assets/{asset_id}/about")
     async def asset_about(asset_id: int = Path(ge=0, lt=2**63)):
-        """The coin page's About block (adx.api.seo.about_html), for a page
-        opened from another one: a loaded page already carries its own. 404:
-        no pool we follow holds the asset."""
+        """The coin page's key numbers (adx.api.seo.numbers) and its About
+        block (about_html), for a page opened from another one: a loaded
+        page already carries its own. 404: no pool we follow holds the
+        asset."""
         out = about_cache.get(asset_id)
         if out is not None:
             return out
         ing: Ingest = app.state.ingest
         try:
-            coin = described(await table_state.assets(ing), ing, asset_id)
+            rows = await table_state.assets(ing)
         except Busy:
             raise HTTPException(503, "busy: try again shortly", {"Retry-After": "5"}) from None
+        coin = described(rows, ing, asset_id)
         if coin is None:
             raise HTTPException(404, "not in a pool we follow")
-        out = _json({"asset": asset_id, "html": seo.about_html(coin, int(time.time()))})
+        out = _json({"asset": asset_id, "numbers": seo.numbers(coin, rows[asset_id], ing),
+                     "html": seo.about_html(coin, int(time.time()))})
         about_cache.put(asset_id, out)
         return out
 

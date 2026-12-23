@@ -11,7 +11,7 @@ import httpx
 from adx.api import seo
 from adx.api.app import create_app
 from adx.db.store import Busy
-from adx.decode.swap import PROTOCOL_PACT
+from adx.decode.swap import PROTOCOL_PACT, PROTOCOL_STAMM_V2, PROTOCOL_TINYMAN_V1_1
 from adx.market.assets import ALGO, USDC
 from adx.market.pools import Pool
 from tests.test_compat import T0, X, Y, FakeStore, addr, market, settings
@@ -208,3 +208,22 @@ async def test_the_about_block_alone_is_the_one_the_page_carries(tmp_path):
     assert html.startswith(f'<section id="adx-about" data-id="{X}"')
     assert html.endswith("</section>") and html in page.text
     assert none.status_code == 404
+
+
+async def test_the_key_numbers_and_where_it_trades_deepest(tmp_path):
+    ing = deep_market()
+    [r] = await get(ing, tmp_path, f"/v1/assets/{X}/about")
+    n = r.json()["numbers"]
+    assert n["trade"] == {"dex": "pact", "with": ALGO}
+    assert n["p"] > 0 and n["tvl"] > 4_000 and n["v_1d"] >= 0
+    assert set(n) == {"p", "then_1d", "v_1d", "tvl", "mc", "created", "listed", "trade"}
+    assert n["listed"] is True
+    # Deeper pools on the DEXes without a link change nothing.
+    for i, proto in ((6, PROTOCOL_STAMM_V2), (7, PROTOCOL_TINYMAN_V1_1)):
+        ing.pools.add(Pool(addr(i), proto, i, X, ALGO, 50_000 * 10**6, 100_000 * 10**6, 10, T0))
+    ing.prices.refresh()
+    assert seo.trade_at(X, ing) == {"dex": "pact", "with": ALGO}
+    # In no linked pool: no link.
+    for p in [p for p in ing.pools.of(Z)]:
+        p.protocol_id = PROTOCOL_STAMM_V2
+    assert seo.trade_at(Z, ing) is None

@@ -884,6 +884,18 @@ a.brand { color: inherit; }
 .coin-price { display: grid; gap: 2px; }
 .coin-chg { display: inline-flex; gap: 4px; align-items: baseline; font-size: 13px; }
 .coin-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* The key numbers, a row of their own under the price. */
+.coin-key { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 36px; padding-top: 14px; border-top: 1px solid var(--border); }
+.coin-key .stat { padding: 0; border: 0; }
+.coin-buy { margin-left: auto; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.coin-buy .chip { text-decoration: none; padding: 7px 14px; font-size: 13px; }
+.coin-warn { order: -1; max-width: 34ch; font-size: 12px; line-height: 1.35; color: var(--ink-2); }
+.pitch { margin: 0; font-size: 14px; color: var(--ink-2); }
+/* The 404 page. */
+.lost { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+.lost .card { padding: 28px 30px; text-align: center; }
+.lost h1 { margin: 0 0 6px; font-size: 22px; }
+.lost-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 18px 0 0; }
 .coin-grid {
   display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 12px; align-items: start;
 }
@@ -1257,6 +1269,12 @@ h1.heart-title { margin: 0; font-size: 14px; }
 .asa-h1 { display: inline; font-size: 16px; font-weight: 650; margin: 0; }
 .asa-ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .asa-ctl .chip[aria-pressed="true"] { background: var(--surface-2); border-color: var(--accent); }
+.asa-sel {
+  border: 1px solid var(--border); border-radius: var(--r); background: var(--surface-2); color: var(--ink);
+  font: inherit; font-size: 12px; padding: 4px 6px; cursor: pointer;
+}
+.asa-sel.on, .asa-sel:focus-visible { border-color: var(--accent); outline: none; }
+.asa-age { display: block; font-size: 11px; }
 .asa th { padding: 0; }
 .asa-sort {
   all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 4px; width: 100%;
@@ -1342,6 +1360,9 @@ h1.heart-title { margin: 0; font-size: 14px; }
   .hot.asa th { padding: 0; }
   .asa-sort { padding: 7px 6px; }
   .asa .mk-filter { flex: 1 1 100%; order: 3; }
+  /* The filters: two to a row. 16px, or iOS zooms in on a menu. */
+  .asa-page .asa-ctl { order: 4; width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+  .asa-sel { min-width: 0; min-height: 34px; font-size: 16px; }
   /* The asset: its ticker cut short, the unverified tag under it. */
   .asa .asset { gap: 6px; }
   .asa-tk { flex-direction: column; align-items: flex-start; gap: 1px; }
@@ -1361,6 +1382,11 @@ h1.heart-title { margin: 0; font-size: 14px; }
   .coin-head { gap: 12px; padding: 14px; }
   .coin-name h1 { font-size: 22px; }
   .coin-acts { width: 100%; }
+  .coin-key { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-top: 12px; }
+  .coin-buy { grid-column: 1 / -1; margin: 0; }
+  .coin-buy .chip { flex: 1 1 100%; justify-content: center; text-align: center; }
+  .coin-warn { order: 0; max-width: none; }
+  .pitch { font-size: 13px; }
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .coin-trades .opt { display: none; }
   .mk-side { position: static; max-height: 70vh; }

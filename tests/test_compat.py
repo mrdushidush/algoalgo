@@ -394,6 +394,7 @@ async def test_the_pages_table_in_usd_with_market_caps_and_week_lines():
     assert (x["rank"], x["p"], x["pa"], x["then"]) == (3, 0.4, 2.0, [0.36, 0.4, 0.2])
     assert (x["v"], x["n"]) == ([4.0, 10.0, 18.0], [2, 5, 9])
     assert (x["tvl"], x["mc"], x["circ"], x["supply"]) == pytest.approx((800, 4e5, 1e6, 1e9))
+    assert algo["created"] and {"created"} <= set(x)
     assert x["fdv"] is None             # 2e9 ALGO on 4,000 ALGO of TVL: past the cap
     assert (y["mc"], y["circ"], y["then"]) == (None, None, [None, None, None])
     # ALGO: the ledger's money in accounts, and no cap.

@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAssetTable, useSparks, type TableData, type TableRow } from "@/lib/assetTable";
 import { coinHref } from "@/lib/coin";
 import { fmtPx, fmtVal, USD, useDenom, type Denom } from "@/lib/denom";
-import { fmtInt, tickerOf } from "@/lib/format";
+import { fmtAge, fmtInt, tickerOf } from "@/lib/format";
 import { live, useLive } from "@/lib/store";
 import { ALGO, type AssetSum, type Meta } from "@/lib/types";
 import { AssetIcon, Unverified } from "./AssetIcon";
@@ -27,6 +27,18 @@ import { Sparkline } from "./Sparkline";
 // asset is hidden unless asked for (or searched).
 const DUST_USD = 1000;
 const MORE = 100;
+// /assets' filters: at least this much TVL, this much volume over a day (USD),
+// and an age in days (over it when negative).
+const TVLS = [0, DUST_USD, 10_000, 100_000];
+const VOLS = [0, 100, 1_000, 10_000];
+const AGES: [number, string][] = [
+  [0, "Any age"],
+  [7, "Under 1 week"],
+  [30, "Under 1 month"],
+  [365, "Under 1 year"],
+  [-365, "Over 1 year"],
+];
+const DAY = 86_400;
 
 type Key = "rank" | "name" | "p" | "c1h" | "c1d" | "c7d" | "v1d" | "tvl" | "mc" | "fdv";
 type Dir = "asc" | "desc";
@@ -150,6 +162,19 @@ function weekLine(lines: Record<number, (number | null)[]> | undefined, id: numb
   return line.map((v, i) => (v == null || !den[i] ? null : v / den[i]!));
 }
 
+/** A filter: a menu of numbers. */
+function Choice({ label, value, set, on, all }: { label: string; value: number; set: (v: number) => void; on: boolean; all: [number, string][] }) {
+  return (
+    <select className={`asa-sel${on ? " on" : ""}`} aria-label={label} title={label} value={value} onChange={(e) => set(Number(e.target.value))}>
+      {all.map(([v, text]) => (
+        <option key={v} value={v}>
+          {text}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function AssetTable({ page = false }: { page?: boolean }) {
   const router = useRouter();
   const card = useRef<HTMLElement>(null);
@@ -171,7 +196,9 @@ export function AssetTable({ page = false }: { page?: boolean }) {
   const [sort, setSort] = useState<Key>("rank");
   const [dir, setDir] = useState<Dir>("asc");
   const [verified, setVerified] = useState(false);
-  const [dust, setDust] = useState(false);
+  const [minTvl, setMinTvl] = useState(DUST_USD);
+  const [minVol, setMinVol] = useState(0);
+  const [age, setAge] = useState(0);
   const [limit, setLimit] = useState(page ? MORE : 25);
 
   // /assets keeps its search, sort and filters in the URL (shareable).
@@ -185,7 +212,13 @@ export function AssetTable({ page = false }: { page?: boolean }) {
     if (dr === "asc" || dr === "desc") setDir(dr);
     setQ(u.get("q")?.slice(0, 64) ?? "");
     setVerified(u.get("verified") === "1");
-    setDust(u.get("dust") === "1");
+    const oneOf = (name: string, all: number[], none: number) => {
+      const v = u.get(name);
+      return v != null && all.includes(Number(v)) ? Number(v) : none;
+    };
+    setMinTvl(oneOf("tvl", TVLS, u.get("dust") === "1" ? 0 : DUST_USD)); // dust=1: links from before
+    setMinVol(oneOf("vol", VOLS, 0));
+    setAge(oneOf("age", AGES.map(([k]) => k), 0));
     ready.current = true;
   }, [page]);
   useEffect(() => {
@@ -195,20 +228,35 @@ export function AssetTable({ page = false }: { page?: boolean }) {
     if (sort !== "rank") u.set("sort", sort);
     if (sort !== "rank" || dir !== "asc") u.set("dir", dir);
     if (verified) u.set("verified", "1");
-    if (dust) u.set("dust", "1");
+    if (minTvl !== DUST_USD) u.set("tvl", String(minTvl));
+    if (minVol) u.set("vol", String(minVol));
+    if (age) u.set("age", String(age));
     const s = u.toString();
     window.history.replaceState(window.history.state, "", s ? `?${s}` : window.location.pathname);
-  }, [page, q, sort, dir, verified, dust]);
+  }, [page, q, sort, dir, verified, minTvl, minVol, age]);
 
   const needle = q.trim().toLowerCase();
   const { rows, hidden } = useMemo(() => {
     let list = shown.filter((s) => matches(s, needle));
     if (verified) list = list.filter((s) => s.m?.listed);
+    if (minVol) list = list.filter((s) => s.r.v[1] >= minVol);
+    if (age) {
+      const since = Date.now() / 1000 - Math.abs(age) * DAY;
+      list = list.filter((s) => s.r.created && (age > 0 ? s.r.created >= since : s.r.created < since));
+    }
     const all = list.length;
     // A search finds dust too: it was asked for by name.
-    if (!dust && !needle) list = list.filter((s) => (s.r.tvl ?? 0) >= DUST_USD || s.r.id === ALGO);
+    const floor = needle && minTvl === DUST_USD ? 0 : minTvl;
+    if (floor) list = list.filter((s) => (s.r.tvl ?? 0) >= floor || s.r.id === ALGO);
     return { rows: sortRows(list, sort, dir), hidden: all - list.length };
-  }, [shown, needle, verified, dust, sort, dir]);
+  }, [shown, needle, verified, minTvl, minVol, age, sort, dir]);
+  const filtered = verified || minVol > 0 || age !== 0 || minTvl > DUST_USD;
+  const clear = () => {
+    setVerified(false);
+    setMinTvl(DUST_USD);
+    setMinVol(0);
+    setAge(0);
+  };
 
   const pick = (k: Key) => {
     const col = COLS.find((c) => c.k === k)!;
@@ -241,9 +289,17 @@ export function AssetTable({ page = false }: { page?: boolean }) {
           <button className="chip" aria-pressed={verified} onClick={() => setVerified(!verified)} title="Only assets on Tinyman's public list (the rest may copy a name)">
             {verified ? "✓ " : ""}Verified
           </button>
-          <button className="chip" aria-pressed={dust} onClick={() => setDust(!dust)} title={`Assets with under $${fmtInt(DUST_USD)} of TVL`}>
-            {dust ? "✓ " : ""}Dust too
-          </button>
+          {page ? (
+            <>
+              <Choice label="Liquidity (TVL)" value={minTvl} set={setMinTvl} on={minTvl !== DUST_USD} all={TVLS.map((v) => [v, v ? `Liquidity $${fmtInt(v)}+` : "Any liquidity"])} />
+              <Choice label="Volume over 24 hours" value={minVol} set={setMinVol} on={minVol > 0} all={VOLS.map((v) => [v, v ? `Volume $${fmtInt(v)}+` : "Any volume"])} />
+              <Choice label="Age" value={age} set={setAge} on={age !== 0} all={AGES} />
+            </>
+          ) : (
+            <button className="chip" aria-pressed={!minTvl} onClick={() => setMinTvl(minTvl ? 0 : DUST_USD)} title={`Assets with under $${fmtInt(DUST_USD)} of TVL`}>
+              {minTvl ? "" : "✓ "}Dust too
+            </button>
+          )}
         </div>
       </div>
       {total > 0 && (
@@ -285,6 +341,7 @@ export function AssetTable({ page = false }: { page?: boolean }) {
                           <Unverified m={s.m} />
                         </span>
                         <span className="name">{s.m?.name}</span>
+                        {age !== 0 && <span className="asa-age faint">{fmtAge(s.r.created, Date.now() / 1000)} old</span>}
                       </span>
                     </div>
                   </td>
@@ -319,18 +376,23 @@ export function AssetTable({ page = false }: { page?: boolean }) {
       )}
       {total > 0 && !rows.length && (
         <div className="mk-empty muted">
-          No asset matches “{q.trim()}”{verified ? " among the verified ones" : ""}.
+          {needle ? `No asset matches “${q.trim()}”${filtered ? " with these filters" : ""}.` : "No asset passes these filters."}
+          {filtered && (
+            <button className="chip" onClick={clear}>
+              Clear the filters
+            </button>
+          )}
         </div>
       )}
       {total > 0 && (
         <div className="asa-foot muted">
           <span>
             {fmtInt(Math.min(limit, rows.length))} of {fmtInt(rows.length)}
-            {hidden > 0 && !dust && (
+            {hidden > 0 && (
               <>
                 {" "}
-                · {fmtInt(hidden)} with under ${fmtInt(DUST_USD)} of TVL hidden{" "}
-                <button className="link asa-link" onClick={() => setDust(true)}>
+                · {fmtInt(hidden)} with under ${fmtInt(minTvl)} of TVL hidden{" "}
+                <button className="link asa-link" onClick={() => setMinTvl(0)}>
                   show them
                 </button>
               </>

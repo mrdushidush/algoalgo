@@ -200,8 +200,9 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
       if (!sc) continue;
       // A coin no public list vouches for (a fake USDC) ranks below the real one.
       if (m?.listed !== true) sc -= 15;
-      // Hyperliquid's BTC before an Algorand wrapped one of the same name.
-      hits.push({ row: { kind: "algo", key: String(id), id }, score: sc - 1, order: 5, rank: 1000, vol: assets[id]?.v ?? 0, tvl: known.get(id)?.tvl ?? 0 });
+      // Hyperliquid's BTC before an Algorand wrapped one of the same name; but
+      // ALGO is the coin itself, before its perpetual.
+      hits.push({ row: { kind: "algo", key: String(id), id }, score: id === ALGO ? sc + 1 : sc - 1, order: 5, rank: 1000, vol: assets[id]?.v ?? 0, tvl: known.get(id)?.tvl ?? 0 });
     }
     hits.sort((a, b) => b.score - a.score || a.order - b.order || a.rank - b.rank || b.vol - a.vol || (b.tvl ?? 0) - (a.tvl ?? 0));
     const out = hits.slice(0, 40).map((h) => h.row);
@@ -275,7 +276,7 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
             </span>
           </span>
           <span className="sym-px num">
-            {px != null ? fmtUnit(r.q, px) : ""} {px != null && <Delta c={chgIn(st, r.id, r.q)} digits={2} />}
+            {px != null ? fmtUnit(r.q, px) : ""} {px != null && <><Delta c={chgIn(st, r.id, r.q)} digits={2} /> <span className="faint">1h</span></>}
           </span>
         </button>
       );
@@ -290,12 +291,11 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
           <span className="sym-name">
             <b>{m.ticker}</b>
             <span className="faint">
-              {m.name !== m.ticker ? m.name : ""}
-              {m.dex ? ` · ${m.dex}` : ""}
+              {m.name !== m.ticker ? `${m.name} · ` : ""}perpetual future{m.dex ? ` · ${m.dex}` : ""}
             </span>
           </span>
           <span className="sym-px num">
-            {t?.px != null ? fmtUnit("usd", t.px) : ""} {t?.px != null && <Delta c={c24} digits={2} />}
+            {t?.px != null ? fmtUnit("usd", t.px) : ""} {t?.px != null && <><Delta c={c24} digits={2} /> <span className="faint">24h</span></>}
           </span>
         </button>
       );
@@ -324,7 +324,7 @@ export function SymbolSearch({ initial, close }: { initial: string; close: () =>
           <span className="faint">{m?.name ?? `Asset ${r.id}`} · Algorand</span>
         </span>
         <span className="sym-px num">
-          {p != null ? fmtPx(d, p) : ""} {a && <Delta c={chg(d, a.c1h)} digits={2} />}
+          {p != null ? fmtPx(d, p) : ""} {a && <><Delta c={chg(d, a.c1h)} digits={2} /> <span className="faint">1h</span></>}
         </span>
       </button>
     );

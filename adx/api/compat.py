@@ -398,8 +398,9 @@ def table_view(rows: dict[int, Row], algo_usd: float | None, assets, now: int) -
     """Every asset of the table, ranked by TVL, in USD: its price now and
     its closes an hour, a day and a week ago (`then`), volume and swaps
     over those, TVL, market cap and FDV (None: unknown or past their cap,
-    Row.capped), circulating and total supply (whole units), and the
-    price's confidence; with each asset's metadata."""
+    Row.capped), circulating and total supply (whole units), when it was
+    created (unix s; None: not read yet), and the price's confidence; with
+    each asset's metadata."""
     def usd(algo_value: float | None) -> float | None:
         return None if algo_value is None or not algo_usd else _sig(algo_value * algo_usd)
 
@@ -413,6 +414,7 @@ def table_view(rows: dict[int, Row], algo_usd: float | None, assets, now: int) -
             "n": [r.swaps[k] for k in WINDOWS],
             "tvl": usd(r.tvl_algo), "mc": usd(r.market_cap_algo()), "fdv": usd(r.fdv_algo()),
             "circ": _sig(r.circulating), "supply": _sig(r.supply),
+            "created": r.created_at or None,
         })
     meta = {r.id: m.public() for r in rows.values() if (m := assets.get(r.id)) is not None}
     return {"ts": now, "algo_usd": _sig(algo_usd), "assets": out, "meta": meta}

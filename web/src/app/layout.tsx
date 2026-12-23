@@ -38,8 +38,9 @@ export const viewport: Viewport = {
 // The saved theme is applied before first paint, so a light-mode visitor
 // never sees a dark flash; a theme saved before prefs version 2 counts no
 // more (lib/prefs.ts), so everyone starts on dark once. An open bookmarks or
-// chat panel makes its room then too (bookmarks first: one is open at a time).
-const themeScript = `try{var p=JSON.parse(localStorage.getItem("adx.prefs")||"{}");document.documentElement.dataset.theme=p.v===2&&p.theme||"dark"}catch(e){document.documentElement.dataset.theme="dark"}try{if(JSON.parse(localStorage.getItem("adx.bookmarks")||"{}").open===true)document.documentElement.dataset.bm="open"}catch(e){}try{if(JSON.parse(localStorage.getItem("adx.chat")||"{}").open===true&&document.documentElement.dataset.bm!=="open")document.documentElement.dataset.chat="open"}catch(e){}`;
+// chat panel makes its room then too (bookmarks first: one is open at a time; no
+// chat on a phone, lib/chat.ts).
+const themeScript = `try{var p=JSON.parse(localStorage.getItem("adx.prefs")||"{}");document.documentElement.dataset.theme=p.v===2&&p.theme||"dark"}catch(e){document.documentElement.dataset.theme="dark"}try{if(JSON.parse(localStorage.getItem("adx.bookmarks")||"{}").open===true)document.documentElement.dataset.bm="open"}catch(e){}try{if(JSON.parse(localStorage.getItem("adx.chat")||"{}").open===true&&document.documentElement.dataset.bm!=="open"&&!matchMedia("(max-width: 640px), (max-height: 500px) and (pointer: coarse)").matches)document.documentElement.dataset.chat="open"}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

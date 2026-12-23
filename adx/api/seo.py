@@ -33,7 +33,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from adx.api.compat import Row, pool_value_algo
-from adx.decode.swap import PROTOCOL_NAMES
+from adx.decode.swap import (PACT_V2_PROTOCOLS, PROTOCOL_NAMES, PROTOCOL_PACT,
+                             PROTOCOL_PACT_STABLE, PROTOCOL_TINYMAN_V2)
 from adx.market.assets import ALGO
 
 MIN_TVL_USD = 1000.0     # the page's own line between a coin and dust
@@ -188,6 +189,34 @@ def describe(r: Row, ing, listed: set[str]) -> Coin:
         circulating=r.circulating, supply=r.supply, created=r.created_at,
         lookalike=not is_listed and bool({_norm(ticker), _norm(name)} & listed),
     )
+
+
+# Whose own app swaps in a pool. Tinyman's first contracts and LiquiHog: none
+# we link to.
+TRADE_APPS = {PROTOCOL_TINYMAN_V2: "tinyman", PROTOCOL_PACT: "pact", PROTOCOL_PACT_STABLE: "pact",
+              **dict.fromkeys(PACT_V2_PROTOCOLS, "pact")}
+
+
+def trade_at(aid: int, ing) -> dict | None:
+    """Where the coin trades deepest among the DEXes the page links to: the
+    app and the asset it's bought with there ({"dex": "pact", "with": 0})."""
+    best, out = 0.0, None
+    for p in ing.pools.of(aid):
+        app = TRADE_APPS.get(p.protocol_id)
+        value = pool_value_algo(p, ing.prices) if app else 0.0
+        if value > best:
+            best, out = value, {"dex": app, "with": p.other(aid)}
+    return out
+
+
+def numbers(c: Coin, r: Row, ing) -> dict:
+    """The key numbers under a coin's price, in USD (None: unknown): its
+    price now and a day ago, volume over a day, TVL, market cap, when it was
+    created (unix s), whether it's on Tinyman's list, and where to trade it."""
+    then = r.then.get("1d")
+    return {"p": c.usd, "then_1d": then[0] if then else None, "v_1d": round(c.volume_1d, 2),
+            "tvl": c.tvl, "mc": c.market_cap, "created": c.created or None,
+            "listed": c.listed, "trade": trade_at(c.id, ing)}
 
 
 def _and(items: list[str]) -> str:

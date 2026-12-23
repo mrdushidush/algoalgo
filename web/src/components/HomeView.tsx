@@ -21,6 +21,7 @@ export function HomeView() {
       {/* The page's heading for screen readers and search engines; the
           header's logo says it to the eye. */}
       <h1 className="sr-only">AlgoAlgo: every swap on Algorand&apos;s DEXes, live</h1>
+      <p className="pitch">Live prices, charts and every trade for every coin on Algorand&apos;s DEXes. Free, no sign-up.</p>
       <Boundary name="heartbeat" quiet>
         <Heartbeat />
       </Boundary>

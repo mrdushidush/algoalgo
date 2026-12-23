@@ -88,12 +88,16 @@ function savePanel() {
   } catch {}
 }
 
+/** A phone, where the chat covers the page (globals.css's phone rules). */
+const PHONE = "(max-width: 640px), (max-height: 500px) and (pointer: coarse)";
+
 function loadPanel() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
     state = {
       ...state,
-      open: raw.open === true && !getBookmarks().open,
+      // On a phone a reload starts on the page, not on the chat over it.
+      open: raw.open === true && !getBookmarks().open && !matchMedia(PHONE).matches,
       events: raw.events !== false,
       // Saved before "seen" was: an "open" there means the panel was used.
       seen: raw.seen === true || typeof raw.open === "boolean",

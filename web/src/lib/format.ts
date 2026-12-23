@@ -90,3 +90,14 @@ export function loraAsset(id: number): string {
 export function loraAccount(a: string): string {
   return `https://lora.algokit.io/mainnet/account/${a}`;
 }
+
+/** How old something made at `ts` (unix s) is: "5 h", "12 days", "4 months", "6 years". */
+export function fmtAge(ts: number | null | undefined, now: number): string {
+  if (!ts) return "—";
+  const h = Math.max(0, Math.floor((now - ts) / 3600));
+  if (h < 48) return `${h} h`;
+  const d = Math.floor(h / 24);
+  if (d < 61) return `${d} days`;
+  if (d < 730) return `${Math.floor(d / 30.44)} months`;
+  return `${Math.floor(d / 365.25)} years`;
+}

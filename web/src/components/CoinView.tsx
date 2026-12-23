@@ -10,11 +10,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { fmtUnit, isUnit, unitOf } from "@/lib/chart/fmt";
 import { mark } from "@/lib/bookmarks";
+import { tradeHref, useCoinFacts } from "@/lib/coinFacts";
 import { fmtPx, fmtVal, USD, useDenom } from "@/lib/denom";
-import { fmtAmount, fmtInt, loraAsset, tickerOf } from "@/lib/format";
+import { fmtAge, fmtAmount, fmtInt, loraAsset, tickerOf } from "@/lib/format";
 import { chgIn, pairHref, pairTicker, pxIn } from "@/lib/pairs";
 import { setPrefs } from "@/lib/prefs";
-import { API_URL, useLive } from "@/lib/store";
+import { useLive } from "@/lib/store";
 import { useTween } from "@/lib/tween";
 import { ALGO } from "@/lib/types";
 import { AssetIcon, Unverified } from "./AssetIcon";
@@ -65,7 +66,17 @@ export function CoinView({ id }: { id: number }) {
   const own = (u: string | null | undefined): u is Unit => isUnit(u) && unitOf(u).id !== id;
   const unit: Unit = own(q) ? q : own(d.key.toLowerCase()) ? (d.key.toLowerCase() as Unit) : "usd";
   const setUnit = (u: Unit) => router.replace(pairHref(id, u), { scroll: false });
-  const px = useLive((s) => pxIn(s, id, unit));
+  // The server's key numbers, of the coin and of the one it's priced in.
+  const qid = unitOf(unit).id;
+  const facts = useCoinFacts(id);
+  const n = facts?.numbers;
+  const qn = useCoinFacts(qid)?.numbers;
+  const livePx = useLive((s) => pxIn(s, id, unit));
+  const usd = useLive((s) => pxIn(s, id, "usd")) ?? n?.p ?? null;
+  const qUsd = useLive((s) => (qid == null ? 1 : pxIn(s, qid, "usd"))) ?? qn?.p ?? null;
+  // Not traded in the last hour, it isn't in the feed: the server's price.
+  const px = livePx ?? (usd != null && qUsd ? usd / qUsd : null);
+  const c1d = dayChange(usd, n?.then_1d, qid == null ? null : { now: qUsd, then: qn?.then_1d });
   const c5m = useLive((s) => chgIn(s, id, unit, "5m"));
   const c1h = useLive((s) => chgIn(s, id, unit));
   const shown = useTween(px, 600);
@@ -75,7 +86,6 @@ export function CoinView({ id }: { id: number }) {
   const ticker = tickerOf(m, id);
   // In a pair it's named for the coin it stands for: ETH/BTC (goETH in goBTC).
   const pair = unit === "usd" ? null : `${pairTicker(m, id)}/${unitOf(unit).label}`;
-  const qid = unitOf(unit).id;
   const qm = useLive((s) => (qid == null ? undefined : s.meta[qid]));
   // What a bookmark keeps: the pair the link names (?q=), else the coin.
   const bm = mark(String(id), own(q) ? q : null);
@@ -83,37 +93,23 @@ export function CoinView({ id }: { id: number }) {
   // The server's summary of this coin (adx/api/seo.py), sent at the end of
   // the page for crawlers that run no JavaScript: moved in under the trades.
   // Opened from another page there is none (or another coin's, dropped): the
-  // same block is asked for. The slot has no children of React's, so React
-  // never touches what's moved in; it goes with the slot.
+  // same block comes with the key numbers. The slot has no children of
+  // React's, so React never touches what's moved in; it goes with the slot.
   const aboutSlot = useRef<HTMLDivElement>(null);
+  const aboutHtml = facts?.html;
   useEffect(() => {
+    const slot = aboutSlot.current;
     const el = document.getElementById("adx-about");
-    if (el?.dataset.id === String(id) && aboutSlot.current) {
-      aboutSlot.current.appendChild(el);
+    if (el?.dataset.id === String(id)) {
+      if (slot && !slot.contains(el)) slot.appendChild(el);
       return;
     }
     el?.remove();
-    let dead = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const ask = async (tries: number) => {
-      try {
-        const res = await fetch(`${API_URL}/v1/assets/${id}/about`);
-        if (res.status === 404) return; // in no pool we follow
-        if (!res.ok) throw new Error(`the API said ${res.status}`);
-        const { html } = (await res.json()) as { html: string };
-        // The server's own HTML, its names escaped (seo.py about_html).
-        const block = new DOMParser().parseFromString(html, "text/html").getElementById("adx-about");
-        if (!dead && block) aboutSlot.current?.replaceChildren(document.importNode(block, true));
-      } catch {
-        if (!dead && tries > 1) timer = setTimeout(() => void ask(tries - 1), 6000);
-      }
-    };
-    void ask(4);
-    return () => {
-      dead = true;
-      clearTimeout(timer);
-    };
-  }, [id]);
+    if (!aboutHtml) return;
+    // The server's own HTML, its names escaped (seo.py about_html).
+    const block = new DOMParser().parseFromString(aboutHtml, "text/html").getElementById("adx-about");
+    if (block) slot?.replaceChildren(document.importNode(block, true));
+  }, [id, aboutHtml]);
 
   // Watching this coin: the server counts it, the tape shows only its trades.
   useEffect(() => {
@@ -170,6 +166,7 @@ export function CoinView({ id }: { id: number }) {
           <span className="coin-chg">
             <Delta c={c5m} digits={2} /> <span className="faint">5m</span>
             <Delta c={c1h} digits={2} /> <span className="faint">1h</span>
+            <Delta c={c1d} digits={2} /> <span className="faint">24h</span>
           </span>
         </div>
         <span className="spacer" />
@@ -190,12 +187,30 @@ export function CoinView({ id }: { id: number }) {
             {copied ? "Copied ✓" : "🔗 Copy link"}
           </button>
         </div>
+        <div className="coin-key">
+          <Stat k="Liquidity" v={fmtVal(d, n?.tvl)} title="The value of every pool it's in, both sides" />
+          <Stat k="Volume 24h" v={fmtVal(d, n?.v_1d)} />
+          <Stat
+            k="Market cap"
+            v={fmtVal(d, n?.mc)}
+            title={n && n.mc == null ? "Not shown: its supply isn't known, or it's worth over 1,000 times the coin's liquidity" : "Price × circulating supply"}
+          />
+          <Stat k="Age" v={fmtAge(n?.created, now)} title={n?.created ? `Created ${new Date(n.created * 1000).toISOString().slice(0, 10)}` : undefined} />
+          {n?.trade && (
+            <div className="coin-buy">
+              <a className="chip primary" href={tradeHref(id, n.trade)} target="_blank" rel="noopener noreferrer" title="Opens the DEX where it has its deepest pool. You trade there, with your own wallet.">
+                Trade on {n.trade.dex === "pact" ? "Pact" : "Tinyman"} ↗
+              </a>
+              {!n.listed && <span className="coin-warn">⚠ Unverified: anyone can copy a name. Check that the id is {id}.</span>}
+            </div>
+          )}
+        </div>
       </section>
 
       <div className="coin-grid">
         <div className="left">
           <Boundary name="chart">
-            <PriceChart sym={String(id)} ticker={pair ? pairTicker(m, id) : ticker} live={{ [unit]: px }} unit={unit} onUnit={setUnit} bookmark={bm} />
+            <PriceChart sym={String(id)} ticker={pair ? pairTicker(m, id) : ticker} live={{ [unit]: livePx }} unit={unit} onUnit={setUnit} bookmark={bm} />
           </Boundary>
 
           <section className="card coin-stats">
@@ -244,9 +259,16 @@ export function CoinView({ id }: { id: number }) {
   );
 }
 
-function Stat({ k, v }: { k: string; v: React.ReactNode }) {
+/** The change over a day in USD, or against the coin it's priced in. */
+function dayChange(now: number | null, then: number | null | undefined, quote: { now: number | null; then: number | null | undefined } | null): number | null {
+  if (now == null || !then) return null;
+  if (!quote) return now / then - 1;
+  return quote.now && quote.then ? now / then / (quote.now / quote.then) - 1 : null;
+}
+
+function Stat({ k, v, title }: { k: string; v: React.ReactNode; title?: string }) {
   return (
-    <div className="stat">
+    <div className="stat" title={title}>
       <span className="label">{k}</span>
       <span className="value num">{v}</span>
     </div>
