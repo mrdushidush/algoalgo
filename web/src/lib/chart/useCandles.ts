@@ -136,8 +136,10 @@ export function useCandles(sym: MarketKey, unit: Unit, base: number, step: numbe
     let dead = false;
     const ctl = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let fails = 0;
     const tick = async () => {
       clearTimeout(timer);
+      const every = base <= 300 ? 60_000 : 300_000;
       const was = cache.get(key);
       if (!document.hidden || !was?.raw.length) {
         const end = (Math.floor(Date.now() / 1000 / base) + 1) * base;
@@ -150,15 +152,18 @@ export function useCandles(sym: MarketKey, unit: Unit, base: number, step: numbe
         try {
           const got = await fetchPage(sym, unit, base, start, end, ctl.signal);
           if (dead) return;
+          fails = 0;
           const prev = cache.get(key);
           if (fresh || prev?.state !== "ok") put({ key, raw: got, from: start, to: end, state: "ok" });
           else put({ key, raw: mergeCandles(prev.raw, got), from: Math.min(prev.from, start), to: end, state: "ok" });
         } catch (e) {
           if (dead || (e as Error).name === "AbortError") return;
+          fails++;
           if (cache.get(key)?.state !== "ok") put({ key, raw: [], from: 0, to: 0, state: "error", msg: (e as Error).message });
         }
       }
-      if (!dead) timer = setTimeout(tick, base <= 300 ? 60_000 : 300_000);
+      // After a failure sooner: 5 s (what a busy server asks for), then 10, 20...
+      if (!dead) timer = setTimeout(tick, fails ? Math.min(every, 5000 * 2 ** (fails - 1)) : every);
     };
     const onShow = () => {
       if (!document.hidden) tick();

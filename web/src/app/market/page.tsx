@@ -23,7 +23,7 @@ function Market() {
           {sym != null && (
             <>
               {" "}
-              <Link className="link" href={marketHref(sym)}>
+              <Link prefetch={false} className="link" href={marketHref(sym)}>
                 Asset {sym} is an Algorand coin: its page is here.
               </Link>
             </>

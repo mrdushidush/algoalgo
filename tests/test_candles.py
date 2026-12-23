@@ -254,3 +254,49 @@ async def test_replay_counts_a_pool_only_from_the_block_it_was_made_in(store, tm
     assert after[key] == pytest.approx(before[key] - reserve / 10 ** row["decimals"])
     assert {k: v for k, v in after.items() if k[0] >= made} == \
         {k: v for k, v in before.items() if k[0] >= made}
+
+
+async def test_the_candle_before_a_window_is_found_near_or_far(store):
+    # 40 days, 3 days and an hour before the window: each opens it in turn.
+    day = 86400
+    await put(store, 1, T0 - 40 * day, tick(1.0))
+    await put(store, 5, T0 + 60, tick(3.0))
+    await store.refresh_candles(T0 - 40 * day, T0 + 60)
+    for interval in (60, 300, 3600, 86400):
+        t = T0 // interval * interval
+        (c,) = await store.candles(FOLKS, interval, t, T0 + day)
+        assert (c["o"], c["c"]) == (1.0, 3.0), interval
+        prior, inside = await store.candle_rows(FOLKS, interval, t, T0 + day)
+        assert (prior["close"], inside["close"]) == (1.0, 3.0) and prior["t"] < t
+    await put(store, 2, T0 - 3 * day, tick(1.5))
+    await store.refresh_candles(T0 - 3 * day, T0 - 3 * day)
+    assert (await store.candles(FOLKS, 300, T0, T0 + day))[0]["o"] == 1.5
+    await put(store, 3, T0 - 3600, tick(2.0))
+    await store.refresh_candles(T0 - 3600, T0 - 3600)
+    assert (await store.candles(FOLKS, 300, T0, T0 + day))[0]["o"] == 2.0
+    # An asset with nothing before it opens at its own first price.
+    await put(store, 6, T0 + 90, tick(7.0, asset=JUNK))
+    await store.refresh_candles(T0 + 90, T0 + 90)
+    (c,) = await store.candles(JUNK, 300, T0, T0 + day)
+    assert c["o"] == 7.0
+
+
+async def test_a_refresh_that_skips_days_hides_them_until_they_are_refreshed(store):
+    # What the background jobs would do if they started again after days off:
+    # they look back a few hours, and older ticks then show nowhere.
+    day = 86400
+    await put(store, 1, T0 - 20 * day, tick(1.0))
+    await store.refresh_candles(T0 - 20 * day, T0 - 20 * day)
+    for i in range(1, 6):
+        await put(store, 1 + i, T0 - (6 - i) * day, tick(1.0 + i))
+    await put(store, 9, T0, tick(9.0))
+    assert await store.candles_behind() > 19 * day
+    whole = [c["c"] for c in await store.candles(FOLKS, 60, T0 - 6 * day, T0 + 60)]
+    assert whole == [2.0, 3.0, 4.0, 5.0, 6.0, 9.0]
+    await store._pool.execute("CALL refresh_continuous_aggregate('candles_1m', $1::timestamptz, $2::timestamptz)",
+                              datetime.fromtimestamp(T0 - 3600, UTC),
+                              datetime.fromtimestamp(T0 + 60, UTC))
+    assert await store.candles_behind() == 0
+    assert [c["c"] for c in await store.candles(FOLKS, 60, T0 - 6 * day, T0 + 60)] == [9.0]
+    await store.refresh_candles(T0 - 20 * day, T0)
+    assert [c["c"] for c in await store.candles(FOLKS, 60, T0 - 6 * day, T0 + 60)] == whole

@@ -52,7 +52,7 @@ function Name({ m, link }: { m: HlMarket; link?: boolean }) {
     <div className="asset">
       <TickerIcon ticker={m.ticker} size={26} />
       {link ? (
-        <Link href={marketHref(m.key)} onClick={(e) => e.stopPropagation()}>
+        <Link prefetch={false} href={marketHref(m.key)} onClick={(e) => e.stopPropagation()}>
           <b>{m.ticker}</b>
         </Link>
       ) : (

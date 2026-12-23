@@ -43,7 +43,13 @@ services:
       - -c
       - max_parallel_workers_per_gather=1
       - -c
-      - timescaledb.max_background_workers=4
+      # The launcher and one scheduler per database (postgres, template1, adx,
+      # a test one) hold a worker each, all the time; the candle refresh jobs
+      # need more on top. With 4 none could start, silently: `/health`
+      # candles_behind shows it.
+      - timescaledb.max_background_workers=16
+      - -c
+      - max_worker_processes=24
       - -c
       - random_page_cost=1.1
       - -c

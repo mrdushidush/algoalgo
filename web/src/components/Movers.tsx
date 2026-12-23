@@ -16,9 +16,9 @@ import { Delta } from "./Delta";
 
 const N = 4;
 // Movers need a little real volume (USD, last hour), as in the hot list.
-const MIN_MOVER_USD = 25;
+export const MIN_MOVER_USD = 25;
 // And a move Delta doesn't call flat (it prints "· 0.00%" under 0.05%).
-const MIN_MOVE = 0.0005;
+export const MIN_MOVE = 0.0005;
 
 type Row = { id: number; right: React.ReactNode };
 
@@ -36,7 +36,7 @@ function List({ title, glyph, cls, rows, empty }: { title: string; glyph: string
         <ol className="mover-list">
           {rows.map((r) => (
             <li key={r.id}>
-              <Link href={coinHref(r.id)} className="mover-row">
+              <Link prefetch={false} href={coinHref(r.id)} className="mover-row">
                 <AssetIcon meta={meta[r.id]} id={r.id} size={20} />
                 <b>{tickerOf(meta[r.id], r.id)}</b>
                 <span className="mover-name faint">{meta[r.id]?.name}</span>

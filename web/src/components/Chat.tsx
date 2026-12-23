@@ -253,7 +253,7 @@ const HlChip = memo(function HlChip({ m, scale, label }: { m: HlMarket; scale: n
   const c = t?.px != null && t.prev ? t.px / t.prev - 1 : null;
   const name = m.name.replace(/, per 1,000$/, "");
   return (
-    <Link className="chat-chip" href={marketHref(m.key)} title={`${name} on Hyperliquid: price and 24h change`}>
+    <Link prefetch={false} className="chat-chip" href={marketHref(m.key)} title={`${name} on Hyperliquid: price and 24h change`}>
       <TickerIcon ticker={m.ticker} size={14} />
       <b>{label}</b>
       {px != null && <span className="num">{fmtUnit("usd", px)}</span>}
@@ -271,7 +271,7 @@ const Chip = memo(function Chip({ id, label }: { id: number; label: string }) {
   const denom = useDenom();
   const d = denom.id === id ? USD : denom; // ALGO in ALGO is 1: say it in USD
   return (
-    <Link className="chat-chip" href={coinHref(id)} title={meta ? `${meta.name} (ASA ${id})` : `ASA ${id}`}>
+    <Link prefetch={false} className="chat-chip" href={coinHref(id)} title={meta ? `${meta.name} (ASA ${id})` : `ASA ${id}`}>
       <AssetIcon meta={meta} id={id} size={14} />
       <b>{label}</b>
       {a?.p != null && <span className="num">{fmtPx(d, a.p)}</span>}

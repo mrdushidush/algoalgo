@@ -34,6 +34,9 @@ BACKFILL = "backfill"
 # Candle intervals (seconds) and their continuous aggregates, finest first:
 # each is built on the one before it.
 CANDLES = {60: "candles_1m", 300: "candles_5m", 3600: "candles_1h", 86400: "candles_1d"}
+# How far back the candle before a chart's first is looked for before the
+# whole history is (Store._with_prior): this many candles, at least a day.
+PRIOR_CANDLES = 30
 
 
 def _dt(ts: int) -> datetime:
@@ -522,6 +525,41 @@ class Store:
             _dt(ts_first), _dt(ts_last), first, last)
         return [(r["round"], r["asset"], r["usd"]) for r in rows]
 
+    async def _with_prior(self, view: str, cols: str, asset: int, interval: int,
+                          start: int, end: int) -> list:
+        """An asset's rows of a candle view in [start, end) and the last one
+        before `start`, oldest first. The views can't stop at the newest
+        row: "the last before" reads and sorts every earlier one, months of
+        them for a busy asset. So it's looked for close by first, and in
+        the whole history only for an asset that was quiet there."""
+        near = start - max(86400, PRIOR_CANDLES * interval)
+        rows = await self.read(
+            f"""(SELECT {cols} FROM {view} WHERE asset = $1 AND bucket >= $4 AND bucket < $2
+                 ORDER BY bucket DESC LIMIT 1)
+                UNION ALL
+                (SELECT {cols} FROM {view} WHERE asset = $1 AND bucket >= $2 AND bucket < $3
+                 ORDER BY bucket)""",
+            asset, _dt(start), _dt(end), _dt(max(0, near)))
+        rows = sorted(rows, key=lambda r: r["bucket"])
+        if near > 0 and (not rows or rows[0]["bucket"] >= _dt(start)):
+            rows = [*await self.read(
+                f"""SELECT {cols} FROM {view} WHERE asset = $1 AND bucket < $2
+                    ORDER BY bucket DESC LIMIT 1""", asset, _dt(near)), *rows]
+        return rows
+
+    async def candles_behind(self) -> int | None:
+        """Seconds of ticks the minute candles aren't stored for yet, or
+        None if there are none. The database's own job keeps this to a few
+        minutes; past an hour it isn't running, and every chart is summed
+        from raw ticks as it's asked for."""
+        rows = await self.read(
+            """SELECT extract(epoch FROM (SELECT max(ts) FROM ticks)
+                      - _timescaledb_functions.to_timestamp(
+                          _timescaledb_functions.cagg_watermark(mat_hypertable_id))) AS s
+               FROM _timescaledb_catalog.continuous_agg WHERE user_view_name = 'candles_1m'""")
+        s = rows[0]["s"] if rows else None
+        return None if s is None else max(0, int(s))
+
     async def candles(self, asset: int, interval: int, start: int, end: int,
                       in_algo: bool = False) -> list[dict]:
         """An asset's candles from `start` up to `end` (epoch seconds), oldest
@@ -532,14 +570,7 @@ class Store:
         sfx = "_algo" if in_algo else ""
         cols = (f"bucket, open{sfx} AS o, high{sfx} AS h, low{sfx} AS l, close{sfx} AS c, "
                 f"vol{sfx} AS v, swaps AS n")
-        rows = await self.read(
-            f"""(SELECT {cols} FROM {view} WHERE asset = $1 AND bucket < $2
-                 ORDER BY bucket DESC LIMIT 1)
-                UNION ALL
-                (SELECT {cols} FROM {view} WHERE asset = $1 AND bucket >= $2 AND bucket < $3
-                 ORDER BY bucket)""",
-            asset, _dt(start), _dt(end))
-        rows = sorted(rows, key=lambda r: r["bucket"])
+        rows = await self._with_prior(view, cols, asset, interval, start, end)
         out, prev = [], None
         for r in rows:
             t = int(r["bucket"].timestamp())
@@ -560,17 +591,9 @@ class Store:
         view = CANDLES[interval]
         cols = ("bucket, open, high, low, close, open_algo, high_algo, low_algo, close_algo, "
                 "depth, swaps, vol, vol_algo, units, lockup")
-        rows = await self.read(
-            f"""(SELECT {cols} FROM {view} WHERE asset = $1 AND bucket < $2
-                 ORDER BY bucket DESC LIMIT 1)
-                UNION ALL
-                (SELECT {cols} FROM {view} WHERE asset = $1 AND bucket >= $2 AND bucket < $3
-                 ORDER BY bucket)""",
-            asset, _dt(start), _dt(end))
-        out = [{**dict(r), "t": int(r["bucket"].timestamp()), "swaps": int(r["swaps"])}
-               for r in rows]
-        out.sort(key=lambda r: r["t"])
-        return out
+        rows = await self._with_prior(view, cols, asset, interval, start, end)
+        return [{**dict(r), "t": int(r["bucket"].timestamp()), "swaps": int(r["swaps"])}
+                for r in rows]
 
     async def window_stats(self, now: int) -> dict[int, dict]:
         """Per asset that traded in the last week: swaps and volume (USD,

@@ -253,10 +253,15 @@ def create_app(settings: Settings) -> FastAPI:
     @app.middleware("http")
     async def pace(request: Request, call_next):
         """Each IP's requests to /v1 and the crawlers' pages, and apart from
-        those to the compatible API, paced: a burst, then a steady rate."""
+        those to the compatible API, paced: a burst, then a steady rate.
+        HEAD is free: no route here answers it (405, no work done), and the
+        pages' links used to send one per coin in view, which spent a
+        visitor's allowance before their chart was asked for."""
         path = request.url.path
         bucket = (http_pace if path.startswith("/v1/") or path in SEO_PATHS
                   else compat_pace if compat and path.startswith(compat) else None)
+        if request.method == "HEAD":
+            bucket = None
         if bucket is not None and not bucket.take(client_ip(request)):
             return Response('{"detail":"too many requests"}', status_code=429,
                             media_type="application/json", headers={"Retry-After": "5"})
@@ -299,8 +304,15 @@ def create_app(settings: Settings) -> FastAPI:
         """The whole picture, outside /v1 so the site's proxy doesn't serve
         it: on the box, or through a tunnel."""
         ing: Ingest = app.state.ingest
+        behind = None
+        if ing.store is not None:
+            try:
+                behind = await ing.store.candles_behind()
+            except Busy:
+                pass
         return {
             **ing.status(),
+            "candles_behind": behind,       # seconds; past an hour, see Store.candles_behind
             "blocks": ing.blocks_done,
             "clients": len(ing.hub),
             "sockets_refused": gate.refused,

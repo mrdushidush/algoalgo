@@ -47,7 +47,7 @@ export function AlertsPanel({ asset, tk, unit, now, left }: { asset: MarketKey; 
     <div key={a.id} className={`al-row${a.fired ? " fired" : ""}`}>
       <span className="al-what">
         {link ? (
-          <Link href={marketHref(a.asset, a.unit)} className="link">
+          <Link prefetch={false} href={marketHref(a.asset, a.unit)} className="link">
             {a.tk}
           </Link>
         ) : (

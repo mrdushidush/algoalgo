@@ -330,3 +330,100 @@ def test_an_asset_whose_decimals_are_a_guess_has_no_price(tmp_path):
     # On Tinyman's list, a failed read still has the list's decimals.
     assets._assets[x] = Asset(x, "X", "X", 8, listed=True, provisional=True)
     assert assets.decimals_known(x)
+
+
+# -- routes that split, and changes against an hour ago (new users, 12-23) -----
+
+def _hop(offset, a_in, amount_in, a_out, amount_out):
+    return Swap(round=1, timestamp=0, offset=offset, group="g", top_index=0,
+                protocol_id=PROTOCOL_TINYMAN_V2, pool=f"p{offset}", app_id=1, trader="T",
+                executor=None, via_app=None, asset_in=a_in, amount_in=amount_in,
+                asset_out=a_out, amount_out=amount_out)
+
+
+def test_a_route_whose_last_hop_is_split_is_one_trade():
+    # The second leg used to be a trade of its own, and the first one showed
+    # the whole input against its part of the output.
+    (t,) = assemble([_hop(1, USDC, 1000, ALGO, 10_000), _hop(2, ALGO, 6_000, FOLKS, 240),
+                     _hop(3, ALGO, 4_000, FOLKS, 160)])
+    assert (t.path, t.amount_in, t.amount_out) == ([USDC, ALGO, FOLKS], 1000, 400)
+
+
+def test_a_hop_that_takes_part_counts_that_part_of_the_input():
+    t, rest = assemble([_hop(1, USDC, 1000, ALGO, 10_000), _hop(2, ALGO, 6_000, FOLKS, 240),
+                        _hop(3, ALGO, 4_000, XALGO, 3_700)])
+    assert (t.path, t.amount_in, t.amount_out) == ([USDC, ALGO, FOLKS], 600, 240)
+    assert (rest.path, rest.amount_in) == ([ALGO, XALGO], 4_000)
+    # A fee taken on the way isn't a part going elsewhere.
+    (t,) = assemble([_hop(1, USDC, 1000, ALGO, 10_000), _hop(2, ALGO, 9_900, FOLKS, 400)])
+    assert t.amount_in == 1000
+
+
+def test_a_swap_of_more_than_the_hop_made_is_another_trade():
+    a, b = assemble([_hop(1, USDC, 1000, ALGO, 10_000), _hop(2, ALGO, 16_000, FOLKS, 640)])
+    assert (a.path, b.path) == ([USDC, ALGO], [ALGO, FOLKS])
+    assert (a.amount_in, b.amount_out) == (1000, 640)
+
+
+def _folks_market(tmp_path):
+    assets = book(tmp_path, Asset(USDC, "USDC", "USDC", 6), Asset(FOLKS, "FOLKS", "F", 6))
+    pools = PoolBook()
+    pools.seed("usdc", PROTOCOL_TINYMAN_V2, 1, {ALGO: 8_600_000 * 10**6, USDC: 860_000 * 10**6})
+    prices = Prices(pools, lambda a: assets.get(a).decimals)
+
+    def at(algo):
+        pools.seed("folks", PROTOCOL_TINYMAN_V2, 1, {FOLKS: 1_000 * 10**6, ALGO: algo * 10**6})
+        prices.refresh()
+    return LiveMarket(assets, prices), at
+
+
+def _c1h(m):
+    return m.stats[FOLKS].summary(m._minute)["c1h"]
+
+
+def test_a_quiet_coins_change_is_against_its_price_before_the_hour(tmp_path):
+    ts = 1796326020
+    m, at = _folks_market(tmp_path)
+    buy = lambda i: _hop(i, ALGO, 10**6, 77, 10**6)  # noqa: E731
+    # DENOM_ASSETS never go quiet, so follow another coin.
+    m.assets._assets[77] = Asset(77, "Q", "Quiet", 6)
+
+    def price(algo):
+        m.prices.pools.seed("q", PROTOCOL_TINYMAN_V2, 1, {77: 10**9, ALGO: algo * 10**6})
+        m.prices.refresh()
+
+    def change():
+        return m.stats[77].summary(m._minute)["c1h"]
+
+    at(24_000)
+    price(2_000)
+    m.on_block(1, ts, 1, [buy(1)])
+    for i in range(1, 90):                      # an hour and a half without a trade
+        m.on_block(1 + i, ts + 60 * i, 1, [])
+    assert 77 not in m.stats and m.closes[77][1] == pytest.approx(0.2)
+    # It wakes up 10% lower, then recovers 5%: down over the hour, not up.
+    price(1_800)
+    m.on_block(100, ts + 5400, 1, [buy(2)])
+    assert change() == pytest.approx(-0.1)
+    price(1_890)
+    m.on_block(101, ts + 5460, 1, [buy(3)])
+    assert change() == pytest.approx(-0.055)
+    assert 77 not in m.closes
+
+
+def test_a_rebuild_knows_the_prices_before_its_first_block(tmp_path):
+    ts = 1796326020
+    m, at = _folks_market(tmp_path)
+    at(24_000)
+    m.seed(ts)
+    at(21_600)
+    m.on_block(1, ts, 1, [_hop(1, ALGO, 10**6, FOLKS, 40_000)])
+    assert _c1h(m) is not None
+    m.on_block(2, ts + 3600, 1, [])
+    assert _c1h(m) == pytest.approx(0)          # the hour starts at the first block now
+    m2, at = _folks_market(tmp_path)
+    at(24_000)
+    m2.seed(ts)
+    at(21_600)
+    m2.on_block(1, ts + 3590, 1, [_hop(1, ALGO, 10**6, FOLKS, 40_000)])
+    assert _c1h(m2) == pytest.approx(-0.1)

@@ -198,6 +198,11 @@ class Trade:
     via: int | None
     swaps: list[Swap]
     count: int = 1
+    # A route's last hop: what the hop before it put out, what the last hop
+    # took of that, and what the whole route took in to make it.
+    made: int = 0
+    took: int = 0
+    full_in: int = 0
 
     @property
     def asset_in(self) -> int:
@@ -206,6 +211,42 @@ class Trade:
     @property
     def asset_out(self) -> int:
         return self.path[-1]
+
+    def next_hop(self, s: Swap) -> bool:
+        """Take `s` as this trade's next hop, if it spends what came out."""
+        if (s.asset_in != self.asset_out or self.asset_in == self.asset_out
+                or s.amount_in > self.amount_out * (1 + HOP_SLACK)):
+            return False
+        self.made, self.took, self.full_in = self.amount_out, s.amount_in, self.amount_in
+        self.path.append(s.asset_out)
+        self.amount_out = s.amount_out
+        self._scale_in()
+        return True
+
+    def split_leg(self, s: Swap) -> bool:
+        """Take `s` as another leg of this trade's last (or only) hop."""
+        if (s.asset_in, s.asset_out) != tuple(self.path[-2:]):
+            return False
+        if len(self.path) == 2:
+            self.amount_in += s.amount_in
+        elif self.took + s.amount_in > self.made * (1 + HOP_SLACK):
+            return False
+        else:
+            self.took += s.amount_in
+            self._scale_in()
+        self.amount_out += s.amount_out
+        return True
+
+    def _scale_in(self) -> None:
+        """A route whose last hop took only part of what the hop before it
+        made counts that part of its input: the rest went another way."""
+        part = self.took < self.made * (1 - HOP_SLACK)
+        self.amount_in = self.full_in * self.took // self.made if part else self.full_in
+
+
+# A hop may spend this much more or less than the hop before it put out
+# (fees, dust, the trader's own balance) and still be the same route.
+HOP_SLACK = 0.02
 
 
 def assemble(swaps: list[Swap]) -> list[Trade]:
@@ -219,16 +260,7 @@ def assemble(swaps: list[Swap]) -> list[Trade]:
         cur: Trade | None = None
         for s in ss:
             venue = PROTOCOL_NAMES.get(s.protocol_id, "?")
-            if cur is not None and s.asset_in == cur.asset_out and cur.asset_in != cur.asset_out:
-                cur.path.append(s.asset_out)        # next hop of a route
-                cur.amount_out = s.amount_out
-                cur.venues.add(venue)
-                cur.swaps.append(s)
-                continue
-            if (cur is not None and len(cur.path) == 2 and s.asset_in == cur.asset_in
-                    and s.asset_out == cur.asset_out):
-                cur.amount_in += s.amount_in        # a split leg
-                cur.amount_out += s.amount_out
+            if cur is not None and (cur.next_hop(s) or cur.split_leg(s)):
                 cur.venues.add(venue)
                 cur.swaps.append(s)
                 continue
@@ -270,6 +302,10 @@ class LiveMarket:
         self.events: deque[dict] = deque(maxlen=MAX_EVENTS)
         self.blocks: deque[dict] = deque(maxlen=MAX_BLOCKS)
         self.stats: dict[int, AssetStats] = {}
+        # Assets that haven't traded for an hour: (minute, USD price) as they
+        # were left. The next trade's 1h change is against that, not against
+        # the first price after it.
+        self.closes: dict[int, tuple[int, float]] = {}
         self.algo: AssetStats = AssetStats(ALGO)
         self.traders: dict[int, Counter] = {}     # minute -> swaps per trader
         self.arb_traders: dict[str, int] = {}     # trader -> ts of their last cycle
@@ -279,6 +315,23 @@ class LiveMarket:
         self.ts = 0
         self._minute = 0
         self._still = 0                           # blocks in a row that showed nothing
+
+    def seed(self, ts: int) -> None:
+        """Note every asset's price before the block at `ts`, the first one
+        to be replayed: the pools must stand as they did then."""
+        for aid in list(self.prices.pools.by_asset):
+            p = self.prices.price(aid)
+            if p is not None:
+                self.closes[aid] = (ts // 60 - 1, p.usd)
+
+    def _stat(self, aid: int) -> AssetStats:
+        st = self.stats.get(aid)
+        if st is None:
+            st = self.stats[aid] = AssetStats(aid)
+            was = self.closes.pop(aid, None)
+            if was is not None:
+                st.bucket(was[0]).close = was[1]
+        return st
 
     # -- per block ------------------------------------------------------
 
@@ -322,7 +375,7 @@ class LiveMarket:
         # Closing prices of everything that traded, after the block's swaps
         # (and of the assets the page converts prices into).
         for aid in touched | {ALGO} | DENOM_ASSETS:
-            st = self.algo if aid == ALGO else self.stats.setdefault(aid, AssetStats(aid))
+            st = self.algo if aid == ALGO else self._stat(aid)
             p = self.prices.price(aid)
             if p is not None:
                 st.price_usd, st.price_algo, st.depth_algo = p.usd, p.algo, p.depth_algo
@@ -366,7 +419,7 @@ class LiveMarket:
     def _count_swap(self, s: Swap, minute: int) -> float | None:
         usd = self._swap_usd(s)
         for aid, bought in ((s.asset_out, True), (s.asset_in, False)):
-            st = self.stats.setdefault(aid, AssetStats(aid)) if aid != ALGO else self.algo
+            st = self._stat(aid) if aid != ALGO else self.algo
             b = st.bucket(minute)
             b.n += 1
             if usd:
@@ -484,6 +537,8 @@ class LiveMarket:
             st = self.stats[aid]
             st.prune(minute)
             if st.last_ts <= cutoff and not any(m > lo for m in st.buckets):
+                if st.price_usd is not None:
+                    self.closes[aid] = (max(st.buckets, default=lo), st.price_usd)
                 del self.stats[aid]
         self.algo.prune(minute)
 

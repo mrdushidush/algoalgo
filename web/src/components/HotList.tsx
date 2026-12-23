@@ -14,6 +14,7 @@ import { useLive } from "@/lib/store";
 import { ALGO, USD_STABLES, type AssetSum } from "@/lib/types";
 import { AssetIcon, Unverified } from "./AssetIcon";
 import { Delta } from "./Delta";
+import { MIN_MOVE, MIN_MOVER_USD } from "./Movers";
 import { LikeButton, Watchers } from "./Social";
 import { Sparkline } from "./Sparkline";
 
@@ -35,10 +36,10 @@ function sortRows(list: AssetSum[], k: SortKey, d: Denom, fans: (id: number) => 
   else {
     // Movers need a little real volume, or dust pools fill the list.
     // Ranked by the change in the chosen currency.
-    const c = (a: AssetSum) => chg(d, a.c1h)!;
-    const real = out.filter((a) => chg(d, a.c1h) != null && a.v >= 25);
-    real.sort((a, b) => (k === "up" ? c(b) - c(a) : c(a) - c(b)));
-    return real;
+    // Gainers rose and losers fell, by more than Delta calls flat.
+    const den = (a: AssetSum) => (a.id === d.id ? USD : d);
+    const c = (a: AssetSum) => (chg(den(a), a.c1h) ?? 0) * (k === "up" ? 1 : -1);
+    return out.filter((a) => a.v >= MIN_MOVER_USD && c(a) >= MIN_MOVE).sort((a, b) => c(b) - c(a));
   }
   return out;
 }
@@ -181,7 +182,11 @@ export function HotList() {
           {!rows.length && (
             <tr>
               <td colSpan={10} className="muted" style={{ textAlign: "center", padding: 24 }}>
-                Nothing yet. The list fills as blocks come in.
+                {list.length && sort === "up"
+                  ? "Nothing up this hour."
+                  : list.length && sort === "down"
+                    ? "Nothing down this hour."
+                    : "Nothing yet. The list fills as blocks come in."}
               </td>
             </tr>
           )}

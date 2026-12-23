@@ -834,7 +834,7 @@ function PondCard({
         <LikeButton asset={id} />
       </div>
       <div className="pc-actions">
-        <Link className="btn primary" href={coinHref(id)}>
+        <Link prefetch={false} className="btn primary" href={coinHref(id)}>
           Open its page →
         </Link>
         <button

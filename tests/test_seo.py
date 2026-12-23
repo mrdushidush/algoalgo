@@ -2,6 +2,7 @@
 coin.html with that coin's head and About block, look-alikes and dust are
 noindex, the sitemap lists the rest; on the small market of test_compat."""
 
+from dataclasses import replace
 import json
 import re
 
@@ -187,3 +188,13 @@ def test_json_ld_cant_close_its_script():
     assert seo._ld({"name": "</script><script>alert(1)</script>&"}) == (
         '{"name":"\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e'
         '\\u0026"}')
+
+
+async def test_head_requests_cost_a_visitor_nothing(tmp_path):
+    app = create_app(replace(settings(site_dir=site_dir(tmp_path)), http_per_minute=1, http_burst=2))
+    app.state.ingest = deep_market()
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                 base_url="http://t") as c:
+        assert {(await c.head(f"/coin?id={X}")).status_code for _ in range(20)} == {405}
+        got = [(await c.get(f"/coin?id={X}")).status_code for _ in range(3)]
+        assert got == [200, 200, 429]

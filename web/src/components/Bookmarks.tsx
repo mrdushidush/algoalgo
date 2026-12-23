@@ -359,7 +359,7 @@ function Items({ listId, items, current, drag, setDrag }: {
             }}
             onDragEnd={() => setDrag(null)}
           >
-            <Link href={href} className="bm-link" onClick={() => open(id)} aria-current={id === current ? "page" : undefined} draggable={false}>
+            <Link prefetch={false} href={href} className="bm-link" onClick={() => open(id)} aria-current={id === current ? "page" : undefined} draggable={false}>
               {icon}
               <span className="bm-name">
                 <b>{name}</b>
