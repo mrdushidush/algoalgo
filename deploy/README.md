@@ -179,24 +179,29 @@ ssh -N -L 127.0.0.1:8401:127.0.0.1:8400 $ADX_VPS   # the API
 
 ## Nodely's daily quota (read this before any bulk download)
 
-Nodely's free tier counts per IP and per UTC day ([policy](https://nodely.io/docs/free/policy), read 2026-12-03):
+Since 2026-12-15, Nodely's free tier allows, per UTC day ([policy](https://nodely.io/docs/free/policy), read 2026-12-25):
 
-| | Requests | Bytes | Rate |
-|---|---|---|---|
-| Until 2027-01-01 | 200k | 5 GB | 60 req/s |
-| From 2027-01-01 | 128k | 2 GB | 5 req/s for "bot traffic" (no browser `Referer`/`Origin`) |
+| Work units (NWU) | Bytes | Rate for "bot traffic" (no browser `Referer`/`Origin`) |
+|---|---|---|
+| 256k | 2 GB | 5 NWU/s |
+
+Calls have [different prices](https://nodely.io/docs/access/nwu/): 1 NWU for an ordinary algod read or a long poll, 2 for a
+block, 3 for an indexer lookup, 10 for an indexer search through history.
 
 - **Past the quota:** a growing share of requests gets a 403, then all of them until 00:00 UTC.
-  Refused requests count too.
-- **The quota is per IP:** anything else on the server's IP that uses Nodely shares it.
-- **Following costs** ~62k requests and ~2 GB a day (blocks are ~64 KB gzipped).
+  Refusals at the edge cost no NWU.
+- **The quota is per IP,** and per site or user agent: anything else on the server's IP that uses
+  Nodely shares it.
+- **Following costs** ~62k requests and ~2 GB a day (blocks are ~64 KB gzipped). That is ~93k NWU (a long
+  poll and a block a round), well inside the quota: the bytes run out first.
 - **The compatible API's background reads** (`adx/market/enrich.py`: asset roles and creation,
   pools' LP token, supply and fee) have caps of their own, `ADX_ENRICH_DAILY_REQUESTS` (15k) for
   algod and for the indexer each, one read every 0.5 s per source. Most of it is spent once after
   the first start (each stored asset and pool read once, busiest first); then new assets, and pools
   that traded, a day after their last read. `/health` shows it under `enrich`.
 
-**So the app caps itself.** The caps are `ADX_DAILY_REQUESTS` (90k) and `ADX_DAILY_GB` (2.5):
+**So the app caps itself.** The caps are `ADX_DAILY_REQUESTS` (90k) and `ADX_DAILY_GB` (2.5). The
+default of 2.5 is above the free tier's 2 GB, so set `ADX_DAILY_GB=1.8` there:
 - at a cap, it pauses until 00:00 UTC, then catches up, at `ADX_MAX_RATE` (5) requests a
   second at most (the source's rate limit is per IP too);
 - after a 403, it pauses 5 min, doubled by each 403 in a row up to an hour (a success ends
@@ -205,8 +210,9 @@ Nodely's free tier counts per IP and per UTC day ([policy](https://nodely.io/doc
   `enrich-indexer`), so a restart doesn't reset a cap;
 - `adx db` and `/health` show it.
 
-**From 2027-01-01, following alone uses an IP's whole free quota:** run it from an IP of its own,
-or with a paid Nodely token.
+**Following alone uses an IP's whole free quota.** To follow all day, set a fallback node (below), use
+a paid Nodely plan, or ask Nodely about its free tier for
+[public goods projects](https://nodely.io/docs/unlimited/public-goods-projects/).
 
 ### A fallback node
 

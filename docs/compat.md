@@ -52,6 +52,9 @@ As on Vestige:
 These answer `501`: `/vaults`, `/balances`, `/notes*`, `/marks`, `/wallets/*`, `/swap/v4*` (the
 aggregator), `/usage`, `/protocols/volume` and `/assets/{id}/composition`.
 
+If your app needs those, [Nodely's Vestige legacy API](https://nodely.io/docs/vestige/) documents every v4 route,
+free within a daily quota.
+
 ## Where it differs
 
 - **Venues:** Tinyman 1.1 and 2, Pact (constant-product and StableSwap, and its second

@@ -4,7 +4,7 @@
   <a href="https://algoalgo.algo.xyz"><img src="docs/media/live.gif" width="100%" alt="AlgoAlgo live: the Algorand heartbeat beats with each block, trades slide into the tape and the pond's coins pulse as they trade; then the Crypto section, live from Hyperliquid"></a>
 </p>
 
-Live at https://algoalgo.algo.xyz. An Algorand DEX explorer, Vestige-compatible API and swap aggregator, replacing Vestige (closing 2026-12-31).
+Live at https://algoalgo.algo.xyz. A live Algorand DEX explorer with charts, plus a free Vestige-compatible API for market data. Built as Vestige closes (2026-12-31). It shows and explains trades; it doesn't make them: there is no swap aggregator.
 
 - The Vestige-compatible API, what it serves and where it differs: [docs/compat.md](docs/compat.md)
 - Vestige Labs' own API v4 spec, saved 2026-12-03 for the compatibility tests: [docs/vestige-openapi-v4.json](docs/vestige-openapi-v4.json)
@@ -91,7 +91,7 @@ Settings (env or a gitignored `.env` at the repo root, all optional):
 | `ADX_DSN` | empty: no database |
 | `ADX_MAX_CATCHUP_ROUNDS` | `30857` (a day; past it, restart near the tip and leave the gap to `adx backfill --gaps`) |
 | `ADX_FETCH_CONCURRENCY` | `6` (blocks fetched at once) |
-| `ADX_DAILY_REQUESTS`, `ADX_DAILY_GB` | `90000`, `2.5`: daily caps on the block source; at a cap ingest pauses until 00:00 UTC (after a 403: 5 min, doubling to an hour). See deploy/README.md on Nodely's quota |
+| `ADX_DAILY_REQUESTS`, `ADX_DAILY_GB` | `90000`, `2.5`: daily caps on the block source; at a cap ingest pauses until 00:00 UTC (after a 403: 5 min, doubling to an hour). On Nodely's free tier (2 GB a day) set `ADX_DAILY_GB` to `1.8`: see deploy/README.md on Nodely's quota |
 | `ADX_MAX_RATE` | `5`: requests a second to the block source at most (0: no limit); only catching up comes near it |
 | `ADX_WARM_START_SECONDS` | `1800` |
 | `ADX_API_PORT` | `8400` |
