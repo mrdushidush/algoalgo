@@ -4,7 +4,7 @@
   <a href="https://algoalgo.algo.xyz"><img src="docs/media/live.gif" width="100%" alt="AlgoAlgo live: the Algorand heartbeat beats with each block, trades slide into the tape and the pond's coins pulse as they trade; then the Crypto section, live from Hyperliquid"></a>
 </p>
 
-Live at https://algoalgo.algo.xyz. A live Algorand DEX explorer with charts, plus a free Vestige-compatible API for market data. Built as Vestige closes (2026-12-31). It shows and explains trades; it doesn't make them: there is no swap aggregator.
+Live at https://algoalgo.algo.xyz. A live Algorand DEX explorer with charts, plus a free Vestige-compatible API for market data. Built as Vestige closed (2026-12-31). It shows and explains trades; it doesn't make them: there is no swap aggregator.
 
 - The Vestige-compatible API, what it serves and where it differs: [docs/compat.md](docs/compat.md)
 - Vestige Labs' own API v4 spec, saved 2026-12-03 for the compatibility tests: [docs/vestige-openapi-v4.json](docs/vestige-openapi-v4.json)

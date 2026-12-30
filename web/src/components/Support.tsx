@@ -124,7 +124,7 @@ function SupportPanel({ onClose }: { onClose: () => void }) {
         </h2>
         <p className="muted">
           This page is free and open source: no ads, no sign-up, no trackers. Crypto, stock and metal prices load from
-          Hyperliquid&apos;s public API, straight into your browser. Vestige closes on December 31, and we&apos;re
+          Hyperliquid&apos;s public API, straight into your browser. Vestige closed on December 31, 2026, and we&apos;re
           building what comes next, in the open. Donations pay for the block data and the servers.
         </p>
 

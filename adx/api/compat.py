@@ -1,4 +1,4 @@
-"""A drop-in for Vestige's public API (v4.0.0, closing 2026-12-31): the same
+"""A drop-in for Vestige's public API (v4.0.0, closed 2026-12-31): the same
 paths, query parameters, defaults and field names, under ADX_COMPAT_PREFIX
 (default /api). Moving an app over is changing its base URL. The spec we
 follow is docs/vestige-openapi-v4.json; tests/test_compat.py holds our

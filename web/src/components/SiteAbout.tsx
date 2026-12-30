@@ -21,7 +21,7 @@ export function SiteAbout() {
           Every Algorand asset
         </Link>{" "}
         is one table, sorted any way you like. For developers, a free API answers with the paths and fields of Vestige&apos;s, which
-        closes on 2026-12-31: change the base URL to <code>{SITE_URL}/api</code>.
+        closed on 2026-12-31: change the base URL to <code>{SITE_URL}/api</code>.
       </p>
     </footer>
   );

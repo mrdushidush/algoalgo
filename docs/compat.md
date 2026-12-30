@@ -1,6 +1,6 @@
 # The Vestige-compatible API
 
-Vestige's public API (`api.vestigelabs.org`, v4) closes on 2026-12-31. This API serves the same
+Vestige's public API (`api.vestigelabs.org`, v4) closed on 2026-12-31. This API serves the same
 paths, parameters, defaults and field names, so an app moves over by changing its base URL:
 
 ```
@@ -12,7 +12,7 @@ requests, then 120 a minute; past that, a 429 with `Retry-After`. Answers are ca
 
 The spec we follow is Vestige's own, saved on 2026-12-03:
 [vestige-openapi-v4.json](vestige-openapi-v4.json). It is Vestige Labs' document, kept here
-unchanged so the compatibility tests can run after their API closes. `tests/test_compat.py` checks
+unchanged so the compatibility tests can run now that their API is closed. `tests/test_compat.py` checks
 each served path's parameters against it, and each answer against its schemas.
 
 ## Known issues

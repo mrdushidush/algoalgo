@@ -21,7 +21,7 @@ AlgoAlgo reads every block of Algorand mainnet itself. A coin's price is the mid
 
 ## API
 
-A free API with the same paths, parameters and field names as Vestige's public API (v4), which closes on 2026-12-31: an app moves over by changing its base URL from \`https://api.vestigelabs.org\` to \`${S}/api\`. No key, any origin (CORS \`*\`); each IP gets a burst of 60 requests, then 120 a minute.
+A free API with the same paths, parameters and field names as Vestige's public API (v4), which closed on 2026-12-31: an app moves over by changing its base URL from \`https://api.vestigelabs.org\` to \`${S}/api\`. No key, any origin (CORS \`*\`); each IP gets a burst of 60 requests, then 120 a minute.
 
 - \`GET ${S}/api/assets/list?denominating_asset_id=0\`: every asset, ranked by TVL, prices in ALGO (\`31566704\`: in USDC).
 - \`GET ${S}/api/assets/price?asset_ids=386192725,31566704\`: prices now.
