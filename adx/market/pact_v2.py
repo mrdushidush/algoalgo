@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from algosdk.logic import get_application_address
 
 from adx.decode.pact_v2 import FACTORY_APP
-from adx.decode.swap import PROTOCOL_PACT_CL, PROTOCOL_PACT_WEIGHTED, Swap
+from adx.decode.swap import MAX_UNITS, PROTOCOL_PACT_CL, PROTOCOL_PACT_WEIGHTED, Swap
 
 log = logging.getLogger(__name__)
 
@@ -109,10 +109,15 @@ def cl_holdings(spacing: int, tick: int, price: int,
 
 def even_reserves(value_b: float, price: float) -> tuple[int, int] | None:
     """The 50/50 constant-product reserves (a, b) with this price (b per a)
-    and total value (in b); None if either is 0."""
+    and total value (in b); None if either is 0. (0, 0), a pool that prices
+    nothing, if either is past MAX_UNITS: a price at the end of its range
+    says nothing, and anyone can make a pool of two worthless tokens there."""
     if not value_b > 0 or not price > 0:
         return None
-    return round(value_b / 2 / price), round(value_b / 2)
+    a, b = value_b / 2 / price, value_b / 2
+    if not (a <= MAX_UNITS and b <= MAX_UNITS):
+        return 0, 0
+    return round(a), round(b)
 
 
 def weighted_reserves(ra: int, rb: int, weight_a: int) -> tuple[int, int]:

@@ -27,6 +27,8 @@ def as_bytes(v) -> bytes:
         return v
     if isinstance(v, str):
         return v.encode("utf-8", "surrogateescape")
+    if v is None:
+        return b""    # Go's msgpack writes an empty byte string as nil
     raise TypeError(f"not bytes: {type(v).__name__}")
 
 

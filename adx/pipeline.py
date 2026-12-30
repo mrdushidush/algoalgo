@@ -6,12 +6,13 @@ A read that fails here (a Pact, Pact v2 or STAMM check) raises, so the
 caller retries the round instead of storing it without the swap.
 """
 
+import logging
 from dataclasses import dataclass, field
 
 from adx.chain.block import unpack_block
 from adx.decode import swaps_in_block
 from adx.decode.events import Event, events_in_block
-from adx.decode.swap import (PACT_V2_PROTOCOLS, PROTOCOL_PACT, PROTOCOL_PACT_STABLE,
+from adx.decode.swap import (MAX_UNITS, PACT_V2_PROTOCOLS, PROTOCOL_PACT, PROTOCOL_PACT_STABLE,
                              STAMM_PROTOCOLS, Swap)
 from adx.market.assets import AssetBook
 from adx.market.live import swap_usd
@@ -19,6 +20,8 @@ from adx.market.pact_v2 import PactV2Apps
 from adx.market.pools import PactApps, PoolBook, StammApps
 from adx.market.prices import Prices
 from adx.market.ticks import Tick, block_ticks
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -48,6 +51,20 @@ def pact_order(s: Swap, pool: tuple[int, int] | None) -> bool:
         flip = {pool[0]: pool[1], pool[1]: pool[0]}
         s.reserves = {flip[a]: r for a, r in s.reserves.items()}
         s.order = pool
+    return True
+
+
+def storable(s: Swap) -> bool:
+    """Whether the database can hold the swap's amounts. Reserves it can't
+    hold become 0, a pool that prices nothing: one swap in a pool someone
+    made for it must not stop the follower."""
+    if not all(0 <= n <= MAX_UNITS for n in (s.amount_in, s.amount_out, s.fee)):
+        log.warning("round %d: swap %d left out: %d in, %d out, fee %d", s.round, s.offset,
+                    s.amount_in, s.amount_out, s.fee)
+        return False
+    if not all(0 <= n <= MAX_UNITS for n in s.reserves.values()):
+        log.warning("round %d: pool %s's reserves are out of range: taken as 0", s.round, s.pool)
+        s.reserves = dict.fromkeys(s.reserves, 0)
     return True
 
 
@@ -92,7 +109,8 @@ class Processor:
             elif s.protocol_id in PACT_V2_PROTOCOLS:
                 if self.pact_v2 is None or not await self.pact_v2.accept(s):
                     continue
-            swaps.append(s)
+            if storable(s):
+                swaps.append(s)
         events = events_in_block(blk, {s.group for s in swaps if s.group},
                                  donation_to=self.donation_to)
         # A donation's asset needs its decimals too (an ASA no pool has).

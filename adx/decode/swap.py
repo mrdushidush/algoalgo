@@ -35,6 +35,11 @@ PROTOCOL_NAMES = {
     PROTOCOL_PACT_CL: "Pact",
 }
 
+# The most base units a swap or a pool may carry: what the database's
+# numeric(20, 0) holds. A balance on the chain is a uint64 and always fits;
+# reserves worked out from a price (adx.market.pact_v2) can be anything.
+MAX_UNITS = 10**20 - 1
+
 
 @dataclass
 class Swap:

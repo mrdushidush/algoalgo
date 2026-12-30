@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from algosdk.logic import get_application_address
 
 from adx.chain.block import TxnRef, addr, as_bytes, b64, transfer, walk
+from adx.decode import OddTxns
 from adx.decode.common import first_arg
 
 # Folks Finance V2 loan apps.
@@ -72,7 +73,9 @@ def events_in_block(block: dict, swap_groups=frozenset(),
     special: list[Event] = []
     transfers: list[Event] = []
     busy = set(swap_groups)
-    for ref in walk(block, prev_counter):
+    odd = OddTxns()
+
+    def look(ref: TxnRef) -> None:
         txn = ref.txn
         kind = txn.get("type")
         if kind == "appl":
@@ -96,35 +99,43 @@ def events_in_block(block: dict, swap_groups=frozenset(),
                     },
                 ))
                 busy.add(_group(ref))
-            continue
+            return
         tr = transfer(txn)
         if tr is None:
-            continue
+            return
         snd, rcv, asset, amount = tr
         if rcv in donation_to and ref.depth == 0 and amount > 0 and snd != rcv:
             special.append(Event(
                 "donation", rnd, ts, ref.counter, _group(ref), snd,
                 asset=asset, amount=amount, to=rcv,
             ))
-            continue
+            return
         if rcv == XALGO_APP_ADDRESS and amount > 0:
             if asset == 0:
                 ev = "mint"
             elif asset == XALGO_ASSET_ID:
                 ev = "burn"
             else:
-                continue
+                return
             special.append(Event(
                 ev, rnd, ts, ref.counter, _group(ref), addr(ref.top["snd"]),
                 asset=asset, amount=amount,
             ))
             busy.add(_group(ref))
-            continue
+            return
         if ref.depth == 0 and amount > 0 and snd != rcv:
             transfers.append(Event(
                 "transfer", rnd, ts, ref.counter, _group(ref), snd,
                 asset=asset, amount=amount, to=rcv,
             ))
+
+    for ref in walk(block, prev_counter):
+        # Like swaps_in_block: an odd txn is left out, not its whole block.
+        try:
+            look(ref)
+        except Exception as e:
+            odd.add(ref, e)
+    odd.report("event", rnd)
     out = special + [
         t for t in transfers if not t.group or t.group not in busy
     ]

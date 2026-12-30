@@ -327,6 +327,9 @@ def create_app(settings: Settings) -> FastAPI:
             "db": ing.store is not None,
             "history": ing.source,          # "database" (rebuilt) or "chain" (replayed)
             "resumed_from": ing.resumed_from,
+            # Rounds that kept failing on their own contents (adx.ingest.BAD_ROUND):
+            # anything here wants a look at the log.
+            "left_out": {"rounds": ing.skipped, "last": list(ing.last_skipped)},
             "source_today": ing.algod.usage.public(),
             "fallback": ({"active": ing.algod.on_fallback, **ing.algod.fallback.usage.public()}
                          if ing.algod.fallback is not None else None),
@@ -630,7 +633,7 @@ def create_app(settings: Settings) -> FastAPI:
                 try:
                     reply = await social.handle(conn, await ws.receive_text())
                 except Abuse as e:
-                    log.info("closing a socket from %s: %s", ip, e)
+                    log.info("closing a socket: %s", e)   # no IP: the README says none is kept
                     close_code = 1008  # policy violation
                     return
                 if reply is not None:

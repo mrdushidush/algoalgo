@@ -61,6 +61,13 @@ def clean_text(s: str, limit: int) -> str:
     return " ".join(kept.split())[:limit]
 
 
+def storable_text(s: str | None) -> str:
+    """Chain text the database takes: Postgres refuses a NUL and half a
+    surrogate pair, and a refused token name would fail its whole round.
+    (algod leaves such names out today; we don't rely on it.)"""
+    return (s or "").replace("\x00", "").encode("utf-8", "ignore").decode()
+
+
 def safe_logo(url: str | None) -> str | None:
     """The logo URL if it's https on a host the page may load from (its CSP
     allows these only), else None (the page draws an avatar)."""
@@ -198,11 +205,11 @@ class AssetBook:
             p = (info or {}).get("params") or {}
             a = Asset(
                 id=asset_id,
-                ticker=(p.get("unit-name") or "").strip() or f"#{asset_id}",
-                name=(p.get("name") or "").strip() or f"ASA {asset_id}",
+                ticker=storable_text(p.get("unit-name")).strip() or f"#{asset_id}",
+                name=storable_text(p.get("name")).strip() or f"ASA {asset_id}",
                 decimals=p.get("decimals", 0),
                 total=p.get("total", 0),
-                url=p.get("url", "") or "",
+                url=storable_text(p.get("url")),
                 creator=p.get("creator", "") or "",
             )
             self._apply_listing(a)

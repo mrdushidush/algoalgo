@@ -18,7 +18,10 @@ import asyncio
 import json
 import logging
 import time
+from collections import deque
 from pathlib import Path
+
+import asyncpg
 
 from adx.chain.algod import Algod, BudgetExhausted
 from adx.db.store import FOLLOW, Store
@@ -43,6 +46,19 @@ NOT_YET_SECONDS = 0.5
 # whatever stopped it: a source outage, a round that keeps failing, a pause
 # at the day's budget, a crash. Blocks come every ~2.8 s.
 STALE_SECONDS = 30
+# Errors a round brings with it: code that trips over its contents, or a
+# value the database refuses. Trying again won't help, so after this many
+# tries (~20 s) the round is left out and the follower goes on: one odd txn
+# must not stop the page for good. The round shows in /health and in `adx
+# gaps`, and `adx backfill --gaps` stores it once the code can. Errors of the
+# source or the database itself (timeouts, lost connections) are none of
+# these: the round waits for them.
+BAD_ROUND = (TypeError, ValueError, LookupError, ArithmeticError, AttributeError,
+             asyncpg.DataError, asyncpg.IntegrityConstraintViolationError)
+SKIP_AFTER = 4
+# This many left out in a row is no odd round but a bug of ours: stop there,
+# as before, rather than drop everything that follows.
+SKIP_RUN = 20
 # A rebuild replays a little more than the page's hour, so the price an
 # hour ago is there too.
 REBUILD_SECONDS = (WINDOW_MIN + 5) * 60
@@ -118,6 +134,12 @@ class Ingest:
         self.source = ""        # where the page's history came from: "database" or "chain"
         self.resumed_from: int | None = None
         self.paused_until: float | None = None   # the day's source budget is spent
+        # Rounds left out because they kept failing (BAD_ROUND).
+        self.skipped = 0
+        self.last_skipped: deque[int] = deque(maxlen=10)
+        self._skips_in_row = 0
+        self._bad_round = 0        # the round failing now, and how often it has
+        self._bad_tries = 0
 
     def status(self, now: float | None = None) -> dict:
         """Where the follower is. `tip` is the newest round the source told
@@ -330,7 +352,12 @@ class Ingest:
                         if raw is None:  # not made yet at this node
                             await asyncio.sleep(NOT_YET_SECONDS)
                             break
-                        await self._handle(r, raw)
+                        try:
+                            await self._handle(r, raw)
+                            self._skips_in_row = 0
+                        except BAD_ROUND as e:
+                            if not self._leave_out(r, e):
+                                raise
                         rnd = r + 1
                 finally:
                     for t in tasks:
@@ -348,6 +375,22 @@ class Ingest:
                 delay = min(3 * 2 ** (errors - 1), 300)  # don't hammer a failing source
                 log.exception("ingest error at round %d; retrying in %d s", rnd, delay)
                 await asyncio.sleep(delay)
+
+    def _leave_out(self, rnd: int, e: Exception) -> bool:
+        """Whether to go on without a round that failed on its own contents
+        (BAD_ROUND): after SKIP_AFTER tries, but not SKIP_RUN in a row."""
+        if rnd != self._bad_round:
+            self._bad_round, self._bad_tries = rnd, 0
+        self._bad_tries += 1
+        if self._bad_tries < SKIP_AFTER or self._skips_in_row >= SKIP_RUN:
+            return False
+        self._skips_in_row += 1
+        self.skipped += 1
+        self.last_skipped.append(rnd)
+        log.error("round %d LEFT OUT after %d tries (%s): `adx gaps` lists it, `adx backfill "
+                  "--gaps` stores it once the code can", rnd, self._bad_tries, type(e).__name__,
+                  exc_info=e)
+        return True
 
     async def _handle(self, rnd: int, raw: bytes) -> None:
         data = await self.proc.process(rnd, raw)

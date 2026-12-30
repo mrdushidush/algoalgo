@@ -154,13 +154,16 @@ ignored: a made-up token would show its made-up name and price.
   it, 429. Candles are cached 5 s, social stats 60 s. The API's reads have their own 2 Postgres
   connections with a 3 s statement timeout; when both are taken, a fast 503.
 - **The compatible API** (`/api/*`, docs/compat.md): paced the same, on buckets of its own (a
-  client of it doesn't eat a visitor's /v1 share). Answers are cached 5 s per path and query, the
+  client of it doesn't eat a visitor's /v1 share). Answers are cached 5 s per path and parameters, the
   asset table it lists from is rebuilt at most once a minute, pools' LP info every 5 minutes.
   `Access-Control-Allow-Origin: *` (nothing there is per user).
 - **Snapshot:** ~0.5 MB of JSON, serialized once a block instead of once a visitor.
 - **Health:** the public `/v1/health` shows only `round`, `tip`, `lag` and `live`. The full
   `/health` (`clients`, `sockets_refused`, `sockets_throttled`, `sockets_cut`, `snapshot_builds`,
   the source's budget) isn't proxied by Caddy: `curl 127.0.0.1:8400/health` on the box.
+- **A round that can't be stored** because of what is in it is tried 4 times (~20 s), then left out,
+  so the feed goes on: an error in the log, `left_out` in `/health`, and a gap in `adx gaps`. After a
+  fix, `adx backfill --gaps` fills it. A database or node that is down never costs a round.
 
 ## From your machine
 
