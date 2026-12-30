@@ -580,9 +580,13 @@ def compat_router(state: Compat | None = None) -> APIRouter:
 
     async def cached(request: Request, make) -> Response:
         """make()'s response, or the same answer given in the last few
-        seconds to the same path and query (kept as bytes: each request
-        gets a Response of its own)."""
-        key = (request.url.path, request.url.query)
+        seconds to the same path and parameters (kept as bytes: each request
+        gets a Response of its own). Only the parameters the path takes
+        count, in any order: a made-up one (?x=1, ?x=2...) would otherwise
+        have every request worked out anew."""
+        given = request.query_params
+        names = sorted(p.alias for p in request.scope["route"].dependant.query_params)
+        key = (request.url.path, tuple((n, given[n]) for n in names if n in given))
         hit = state.cache.get(key)
         if hit is None:
             try:

@@ -15,6 +15,7 @@ from algosdk import encoding
 
 from adx.api.app import create_app
 from adx.api.compat import (MAX_CANDLES, confidence, parse_ids, pool_id, roll, swap_row)
+from adx.api.gate import TTLCache
 from adx.config import Settings
 from adx.decode.swap import (PROTOCOL_PACT, PROTOCOL_PACT_STABLE, PROTOCOL_TINYMAN_V1_1,
                              PROTOCOL_TINYMAN_V2)
@@ -788,3 +789,22 @@ def test_stamm_pool_state_is_its_deepest_tier_and_its_tier_sums():
     assert pool_state_reserves(p, state) == (23448216584, 54931371191)
     assert pool_state_reserves(p, {**state, "ab": USDC}) is None
     assert pool_state_reserves(p, {"aa": ALGO, "ab": hog}) is None
+
+
+async def test_a_made_up_parameter_gets_the_cached_answer(monkeypatch):
+    made = []
+    put = TTLCache.put
+    monkeypatch.setattr(TTLCache, "put", lambda self, k, v: (made.append(k), put(self, k, v))[1])
+    async with client(market()) as c:
+        async def fresh(url) -> bool:
+            n = len(made)
+            assert (await c.get("/api" + url)).status_code == 200
+            return len(made) > n
+        assert await fresh("/assets/list?limit=2&offset=1")
+        # The same question, whatever is added to it and in any order.
+        for i in range(5):
+            assert not await fresh(f"/assets/list?limit=2&offset=1&x={i}")
+        assert not await fresh("/assets/list?offset=1&limit=2")
+        # Another question is another answer.
+        assert await fresh("/assets/list?limit=1&offset=1")
+        assert await fresh("/assets/list?limit=2&offset=1&denominating_asset_id=31566704")

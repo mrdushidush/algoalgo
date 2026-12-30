@@ -2,12 +2,15 @@
 
 Anonymous like the rest of adx.social. A poster is the hash of the random id
 their page made (social.visitor_hash), and their name in the room is a
-handle made from that hash ("calm-otter-3f2a"): the same in every tab of
-that browser, and nowhere else. No IP is stored. An IP is kept in memory
-only, beside the last messages, so that a mute also holds, for a day at
-most, new posters from the address a muted poster wrote from (a new id is
-one click away). People who posted from it before keep posting: an address
-is often shared (a carrier's NAT, an office, a VPN).
+handle made from that hash ("calm-otter-3f2a") with a key only the server
+has: the same in every tab of that browser, and nowhere else. Without the
+key, anyone could try ids at home until one gave somebody else's name. No IP
+is stored. An IP is kept in memory only, beside the last messages, so that a
+mute also holds, for a day at most, new posters from the address a muted
+poster wrote from (a new id is one click away). People who posted from it
+before keep posting: an address is often shared (a carrier's NAT, an office,
+a VPN). A second poster muted there while it is held closes it to them too:
+that is one person with ids made in advance.
 
 What a message may be:
   - one line of at most MAX_CHARS characters, cleaned as chain text is (no
@@ -27,7 +30,10 @@ What a message may be:
     input, one message per POST_GAP seconds at most (a few per IP, whatever
     its ids), and not a repeat of one of its last few.
 
-Reports: REPORTS_TO_HIDE distinct visitors hide a message for everyone.
+A line that starts with "/" or holds the moderator key is never posted.
+
+Reports: from REPORTS_TO_HIDE distinct addresses, they hide a message for
+everyone (one person can make any number of visitor ids).
 Moderators: a socket that sends ADX_CHAT_ADMIN_KEY may hide a message, mute
 its author (for some hours, or for good), lift a mute, or hide everything
 its author said lately. Messages are kept KEEP_DAYS days, then deleted with
@@ -43,6 +49,7 @@ import json
 import logging
 import math
 import re
+import secrets
 import sqlite3
 import sys
 import time
@@ -84,10 +91,11 @@ ANIMALS = (
     "seal tapir walrus yak zebra").split()
 
 
-def handle(vh: bytes) -> str:
-    """A visitor's name in the room. Made from a hash of its stored hash, so
-    the name says nothing about the stored value."""
-    d = hashlib.sha256(b"adx-chat-handle:" + vh).digest()
+def handle(vh: bytes, key: bytes) -> str:
+    """A visitor's name in the room. Made from its stored hash with the
+    server's key, so the name says nothing about the stored value, and only
+    the server can tell which id gives which name."""
+    d = hmac.new(key, b"adx-chat-handle:" + vh, hashlib.sha256).digest()
     return f"{ADJECTIVES[d[0] % len(ADJECTIVES)]}-{ANIMALS[d[1] % len(ANIMALS)]}-{d[2:4].hex()}"
 
 
@@ -239,8 +247,8 @@ class Msg:
     mod: bool = False
     hidden: bool = False
 
-    def public(self) -> dict:
-        out = {"id": self.id, "ts": self.ts, "h": handle(self.vh), "txt": self.body}
+    def public(self, h: str) -> dict:
+        out = {"id": self.id, "ts": self.ts, "h": h, "txt": self.body}
         if self.assets:
             out["a"] = self.assets
         if self.mod:
@@ -249,6 +257,7 @@ class Msg:
 
 
 class ChatStore(Protocol):
+    async def handle_key(self) -> bytes: ...                   # made once, then kept
     async def recent(self, n: int) -> list[Msg]: ...           # visible ones, oldest first
     async def add(self, vh: bytes, body: str, assets: dict[str, int], mod: bool) -> Msg: ...
     async def report(self, msg: int, vh: bytes) -> int: ...     # its reporters, this one counted
@@ -273,6 +282,12 @@ class PgChatStore:
 
     def __init__(self, pool):
         self._pool = pool
+
+    async def handle_key(self) -> bytes:
+        async with self._pool.acquire() as c:
+            await c.execute("INSERT INTO chat_key (key) VALUES ($1) ON CONFLICT DO NOTHING",
+                            secrets.token_bytes(32))
+            return bytes(await c.fetchval("SELECT key FROM chat_key"))
 
     async def recent(self, n: int) -> list[Msg]:
         async with self._pool.acquire() as c:
@@ -341,6 +356,7 @@ class SqliteChatStore:
     CREATE INDEX IF NOT EXISTS chat_msg_ts ON chat_msg (ts);
     CREATE TABLE IF NOT EXISTS chat_report (msg INTEGER, visitor BLOB, PRIMARY KEY (msg, visitor));
     CREATE TABLE IF NOT EXISTS chat_mute (visitor BLOB PRIMARY KEY, until REAL);
+    CREATE TABLE IF NOT EXISTS chat_key (one INTEGER PRIMARY KEY CHECK (one = 1), key BLOB);
     """
 
     def __init__(self, path: Path):
@@ -352,6 +368,12 @@ class SqliteChatStore:
     async def _run(self, fn):
         async with self._lock:
             return await asyncio.to_thread(fn, self._db)
+
+    async def handle_key(self) -> bytes:
+        def q(db):
+            db.execute("INSERT OR IGNORE INTO chat_key VALUES (1, ?)", (secrets.token_bytes(32),))
+            return bytes(db.execute("SELECT key FROM chat_key").fetchone()[0])
+        return await self._run(q)
 
     async def recent(self, n: int) -> list[Msg]:
         rows = await self._run(lambda db: db.execute(
@@ -437,11 +459,14 @@ class Chat:
         self._known: dict[int, Msg] = {}     # the last KNOWN messages, by id
         self._ips: dict[int, str] = {}       # their IPs (memory only)
         self._mutes: dict[bytes, float] = {}
-        # An address a muted poster wrote from: (until, since). It holds only
-        # visitors who hadn't posted before `since` (a fresh id made to get
-        # around the mute), never the people who share the address (a
-        # carrier's NAT, an office, a VPN).
-        self._ip_holds: dict[str, tuple[float, float]] = {}
+        # An address a muted poster wrote from: (until, since, who). It holds
+        # only visitors who hadn't posted before `since` (a fresh id made to
+        # get around the mute), not the people who share the address (a
+        # carrier's NAT, an office, a VPN); everyone there once a second
+        # poster is muted from it while it is held (`since` -inf).
+        self._ip_holds: dict[str, tuple[float, float, bytes]] = {}
+        self._handle_key = b""                # from the store (load)
+        self._report_nets: dict[int, set[str]] = {}   # a message's reporters' addresses
         self._first: dict[bytes, float] = {}  # a visitor's first post we know of (unix s)
         self._last: dict[bytes, float] = {}
         self._said: dict[bytes, deque] = {}
@@ -455,6 +480,10 @@ class Chat:
         for m in await self.store.recent(HISTORY):
             self._remember(m, None)
         self._mutes = await self.store.mutes()
+        self._handle_key = await self.store.handle_key()
+
+    def name(self, vh: bytes) -> str:
+        return handle(vh, self._handle_key)
 
     async def run(self) -> None:
         """Deletes what's past KEEP_DAYS, hourly."""
@@ -481,6 +510,7 @@ class Chat:
             old = next(iter(self._known))
             del self._known[old]
             self._ips.pop(old, None)
+            self._report_nets.pop(old, None)
 
     def muted_until(self, c: Conn) -> float | None:
         """Until when this visitor is muted (FOREVER), or None."""
@@ -498,7 +528,7 @@ class Chat:
     def me(self, c: Conn) -> dict:
         """What a page gets with its hello: who it is here, and the room."""
         until = self.muted_until(c) or self.held_until(c)
-        return {"you": handle(c.vh), "can": c.counted, "mod": c.mod,
+        return {"you": self.name(c.vh), "can": c.counted, "mod": c.mod,
                 "muted": None if until is None else (0 if until == FOREVER else int(until)),
                 "msgs": [self.public(m) for m in self.recent]}
 
@@ -506,7 +536,7 @@ class Chat:
         """A message as pages get it. "u" lists the $TICKERs read as an asset
         no public list vouches for, which anyone can name BTC or MSFT: a page
         that knows a market outside Algorand by that ticker shows it instead."""
-        out = m.public()
+        out = m.public(self.name(m.vh))
         unvouched = [t for t, a in m.assets.items() if not self.vouched(a)]
         if unvouched:
             out["u"] = unvouched
@@ -544,6 +574,8 @@ class Chat:
             return None
         if len(body) > MAX_CHARS:
             return _err("long", f"At most {MAX_CHARS} characters.")
+        if body.startswith("/") or self._holds_key(body):
+            return _err("cmd", "That reads as a command, so it wasn't posted.")
         link = find_link(body)
         if link is not None:
             return _err("link", f"No links in the chat (“{link}” reads as one). "
@@ -583,6 +615,12 @@ class Chat:
         self.publish({"t": "chat", "m": self.public(m)})
         return None
 
+    def _holds_key(self, body: str) -> bool:
+        """Whether a word of it is the moderator key (a mistyped "/mod KEY")."""
+        return self._key is not None and any(
+            hmac.compare_digest(hashlib.sha256(w.encode()).digest(), self._key)
+            for w in body.split())
+
     async def _report(self, c: Conn, mid: int | None) -> dict | None:
         m = self._known.get(mid) if mid is not None else None
         if m is None or m.hidden or m.mod or m.vh == c.vh or not c.counted or not c.human:
@@ -590,9 +628,12 @@ class Chat:
         q = self._reports.setdefault(c.vh, deque())
         if not _allow(q, REPORTS_PER_MINUTE, 60.0, time.monotonic()):
             return None
+        nets = self._report_nets.setdefault(m.id, set())
+        nets.add(c.ip)
         n = await self.store.report(m.id, c.vh)
-        if n >= REPORTS_TO_HIDE:
-            log.info("chat: message %d hidden by %d reports", m.id, n)
+        if len(nets) >= REPORTS_TO_HIDE:
+            log.info("chat: message %d hidden by %d reports from %d addresses", m.id, n, len(nets))
+            self._report_nets.pop(m.id, None)
             await self._hide([m.id])
         return {"t": "chat-reported", "id": m.id}
 
@@ -640,10 +681,14 @@ class Chat:
             if ip is not None:
                 # Memory only, and a day at most: an address changes hands.
                 now = time.time()
-                self._ip_holds[ip] = (min(until, now + IP_HOLD_HOURS * 3600), now)
+                held = self._ip_holds.get(ip)
+                again = held is not None and held[0] > now and (
+                    held[2] != m.vh or held[1] == -math.inf)
+                self._ip_holds[ip] = (min(until, now + IP_HOLD_HOURS * 3600),
+                                      -math.inf if again else now, m.vh)
             if op == "ban":
                 await self._hide([x.id for x in self._known.values() if x.vh == m.vh and not x.hidden])
-            log.info("chat: %s %s (message %d)", op, handle(m.vh), m.id)
+            log.info("chat: %s %s (message %d)", op, self.name(m.vh), m.id)
         elif op == "unmute":
             await self.store.unmute(m.vh)
             self._mutes.pop(m.vh, None)
@@ -652,7 +697,7 @@ class Chat:
                 self._ip_holds.pop(ip, None)
         else:
             return None
-        return {"t": "chat-modded", "op": op, "id": m.id, "h": handle(m.vh)}
+        return {"t": "chat-modded", "op": op, "id": m.id, "h": self.name(m.vh)}
 
     def stats(self) -> dict:
         return {"posted": self.posted, "refused": self.refused, "recent": len(self.recent),

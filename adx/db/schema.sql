@@ -291,3 +291,9 @@ CREATE TABLE IF NOT EXISTS chat_mute (
     visitor bytea PRIMARY KEY,
     until   timestamptz                    -- NULL: for good
 );
+-- What handles are made with (adx.chat.handle), made at the first start. A
+-- new one renames everybody.
+CREATE TABLE IF NOT EXISTS chat_key (
+    one boolean PRIMARY KEY DEFAULT true CHECK (one),
+    key bytea NOT NULL
+);

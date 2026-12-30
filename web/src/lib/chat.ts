@@ -284,7 +284,7 @@ export function clearNotice() {
 /** Sends a line; false if it went nowhere (offline) or was a command. */
 export function say(text: string): boolean {
   const t = text.trim();
-  const cmd = /^\/mod(?:\s+(\S+))?$/.exec(t);
+  const cmd = /^\/mod(?:\s+(\S+))?$/i.exec(t);
   if (cmd) {
     const key = cmd[1];
     try {
@@ -300,6 +300,11 @@ export function say(text: string): boolean {
     return false;
   }
   if (!t) return false;
+  // Never sent: a mistyped "/mod <key>" would show the key to the room.
+  if (t.startsWith("/")) {
+    set({ notice: { kind: "err", why: "cmd", msg: "That's no command here, so it wasn't sent.", text: t, at: Date.now() } });
+    return false;
+  }
   if (!live.chat({ t: "chat-say", txt: t })) {
     set({ notice: { kind: "err", why: "offline", msg: "Not connected. Reconnecting…", text: t, at: Date.now() } });
     return false;

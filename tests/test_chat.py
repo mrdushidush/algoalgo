@@ -44,7 +44,7 @@ async def _pg_store():
     except Exception as e:
         pytest.skip(f"test database unreachable: {e}")
     async with pg._pool.acquire() as c:
-        await c.execute("TRUNCATE chat_msg, chat_report, chat_mute")
+        await c.execute("TRUNCATE chat_msg, chat_report, chat_mute, chat_key")
     return pg
 
 
@@ -105,8 +105,9 @@ def posted(social) -> list[dict]:
 
 def test_a_handle_is_stable_and_reads_like_a_name():
     vh = visitor_hash(vid(1))
-    h = handle(vh)
-    assert h == handle(vh) and h != handle(visitor_hash(vid(2)))
+    h = handle(vh, b"k")
+    assert h == handle(vh, b"k") and h != handle(visitor_hash(vid(2)), b"k")
+    assert h != handle(vh, b"other")      # only who holds the key can work it out
     adj, animal, tag = h.split("-")
     assert adj in chat_mod.ADJECTIVES and animal in chat_mod.ANIMALS and len(tag) == 4
 
@@ -166,10 +167,10 @@ def test_a_ticker_is_read_into_one_asset():
 
 async def test_hello_brings_the_room_and_a_post_reaches_everyone(room):
     c, me = await person(room, 1)
-    assert me["chat"] == {"you": handle(c.vh), "can": True, "mod": False, "muted": None, "msgs": []}
+    assert me["chat"] == {"you": room.chat.name(c.vh), "can": True, "mod": False, "muted": None, "msgs": []}
     assert await say(room, c, t="chat-say", txt="  gm  $HOG and $hog, $nope  ") is None
     [m] = posted(room)
-    assert m["txt"] == "gm $HOG and $hog, $nope" and m["h"] == handle(c.vh)
+    assert m["txt"] == "gm $HOG and $hog, $nope" and m["h"] == room.chat.name(c.vh)
     assert m["a"] == {"HOG": HOG, "hog": HOG} and "mod" not in m and "u" not in m
     # Someone arriving later gets it with their hello.
     _, me2 = await person(room, 2)
@@ -242,6 +243,61 @@ async def test_three_reports_hide_a_message(room):
     assert not again.recent
 
 
+async def test_one_person_with_many_ids_cant_report_a_message_away(room):
+    author, _ = await person(room, 1)
+    await say(room, author, t="chat-say", txt="an honest question")
+    [m] = posted(room)
+    for i in range(REPORTS_TO_HIDE * 3):
+        r, _ = await person(room, 50 + i, ip="7.7.7.7")
+        assert await say(room, r, t="chat-report", id=m["id"])
+    assert not [x for x in room.sent if x.get("t") == "chat-hide"]
+    for i in range(REPORTS_TO_HIDE - 1):        # with two other networks, it goes
+        r, _ = await person(room, 80 + i, ip=f"7.7.8.{i}")
+        await say(room, r, t="chat-report", id=m["id"])
+    assert room.sent[-1] == {"t": "chat-hide", "ids": [m["id"]]}
+    assert not room.chat._report_nets
+
+
+async def test_a_name_is_the_servers_and_survives_a_restart(room):
+    c, me = await person(room, 1)
+    name = me["chat"]["you"]
+    assert name != handle(c.vh, b"")            # not to be worked out from the id alone
+    again = Chat(room.chat.store)
+    await again.load()
+    assert again.name(c.vh) == name
+
+
+async def test_a_command_or_the_key_is_never_posted(room):
+    c, _ = await person(room, 1)
+    for txt in (f"/Mod {KEY}", f"/mod {KEY} x", "/help", f"mod {KEY}", f"  / mod {KEY}", KEY):
+        assert (await say(room, c, t="chat-say", txt=txt))["why"] == "cmd", txt
+        room.clock.t += 10
+    assert not posted(room)
+    assert await say(room, c, t="chat-say", txt="HOG/ALGO and 1/2") is None
+
+
+async def test_ids_made_in_advance_are_held_after_the_second_mute(room):
+    ids = [(await person(room, 60 + i, ip="4.4.4.9"))[0] for i in range(4)]
+    for i, c in enumerate(ids):
+        await say(room, c, t="chat-say", txt=f"hello {i}")
+        room.clock.t += 10
+    msgs = posted(room)
+    mod, _ = await person(room, 2, ip="5.5.5.5")
+    await say(room, mod, t="chat-mod", op="auth", key=KEY)
+    # One muted, and then banned: the others there still post, as neighbours do.
+    await say(room, mod, t="chat-mod", op="mute", id=msgs[0]["id"], hours=1)
+    await say(room, mod, t="chat-mod", op="ban", id=msgs[0]["id"])
+    assert await say(room, ids[1], t="chat-say", txt="me again") is None
+    # A second one muted: the address is closed, to all who posted there too.
+    await say(room, mod, t="chat-mod", op="mute", id=msgs[1]["id"], hours=1)
+    assert (await say(room, ids[2], t="chat-say", txt="and again"))["why"] == "held"
+    elsewhere, _ = await person(room, 70, ip="4.4.5.1")
+    assert await say(room, elsewhere, t="chat-say", txt="hi") is None
+    # Lifting a mute opens it.
+    await say(room, mod, t="chat-mod", op="unmute", id=msgs[1]["id"])
+    assert await say(room, ids[3], t="chat-say", txt="thanks") is None
+
+
 async def test_moderators_hide_mute_and_ban(room):
     # Someone who shares the spammer's address (a carrier's NAT) and posted before.
     neighbour, _ = await person(room, 9, ip="4.4.4.4")
@@ -261,7 +317,7 @@ async def test_moderators_hide_mute_and_ban(room):
     assert room.sent[-1] == {"t": "chat-hide", "ids": [first["id"]]}
 
     r = await say(room, mod, t="chat-mod", op="mute", id=second["id"], hours=1)
-    assert r == {"t": "chat-modded", "op": "mute", "id": second["id"], "h": handle(spammer.vh)}
+    assert r == {"t": "chat-modded", "op": "mute", "id": second["id"], "h": room.chat.name(spammer.vh)}
     room.clock.t += 10
     refused = await say(room, spammer, t="chat-say", txt="third")
     assert refused["why"] == "muted" and refused["until"] > time.time()
