@@ -199,6 +199,7 @@ function Controls({ hl }: { hl: boolean }) {
         </span>
         <span className="spacer" />
         {theme}
+        <SupportButton className="chip support-chip" />
       </div>
     );
   }
@@ -236,6 +237,7 @@ function Controls({ hl }: { hl: boolean }) {
         {p.sound ? "🔊 Sound on" : "🔇 Sound off"}
       </button>
       {theme}
+      <SupportButton className="chip support-chip" />
     </div>
   );
 }

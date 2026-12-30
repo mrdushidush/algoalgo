@@ -772,6 +772,9 @@ h2.card-title { justify-content: flex-start; }
 }
 .support-btn:hover { filter: brightness(1.08); }
 .support-btn .hrt { display: inline-block; animation: lubdub 2.8s ease-out infinite; }
+/* Phones only (shown in the settings fold, see the phone block below). */
+.support-chip { display: none; align-items: center; gap: 6px; }
+.support-chip .hrt { color: #ff4f8b; }
 .modal-back {
   position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px;
   background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(4px); animation: fadein 0.2s ease-out;
@@ -1770,6 +1773,20 @@ body > .coin-about { max-width: 1648px; margin: 12px auto; }
   .header .controls { display: none; }
   .header.ctl-open .controls { display: flex; flex-wrap: wrap; overflow: visible; padding: 2px 0 10px !important; }
   .header.ctl-open .controls .spacer { display: none; }
+  /* The currencies fit a 360 px phone; narrower ones scroll them, not the page. */
+  .header.ctl-open .controls .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .header.ctl-open .controls .seg.denoms button { padding-left: 7px; padding-right: 7px; }
+  /* The header's Support button is hidden here: the fold has its own. */
+  .controls .support-chip { display: inline-flex; }
+  /* A phone can't scan its own screen: amount, address and the wallet
+     button first, the QR (for another phone) under them. */
+  .modal .support-side { order: -1; }
+  .modal .support-side .wallet-link {
+    justify-self: stretch; justify-content: center; min-height: 42px; font-weight: 600;
+    background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+  }
+  .modal .support-side .wallet-link:hover { background: var(--accent); filter: brightness(1.08); }
+  .modal .qr-wrap { margin-top: 4px; }
 
   /* The bottom bar (PhoneNav.tsx) stands in for the tabs on the right edge. */
   .edge-tabs { display: none; }
@@ -1825,6 +1842,10 @@ body > .coin-about { max-width: 1648px; margin: 12px auto; }
   .toasts { bottom: calc(var(--pn-h) + 10px + env(safe-area-inset-bottom)); }
   /* Not live: the header keeps only its status dot. */
   .header-row > .status { font-size: 0; gap: 0; flex: none; }
+}
+/* On its side a phone shows the QR and the amounts next to each other, as a desktop does. */
+@media (min-width: 641px) and (max-height: 500px) and (pointer: coarse) {
+  .modal .support-side { order: 0; }
 }
 /* On its side: a lower bar, each name beside its icon, and what the narrow
    header's own rules (above, max-width 640px) hide. */

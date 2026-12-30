@@ -61,13 +61,15 @@ function Qr({ text, size = 196 }: { text: string; size?: number }) {
   );
 }
 
-export function SupportButton() {
+/** The button that opens the panel: the header's on a desktop; phones hide
+ *  that one and show `className="chip support-chip"` in the settings fold. */
+export function SupportButton({ className = "support-btn" }: { className?: string }) {
   const donate = useLive((s) => s.donate);
   const [open, setOpen] = useState(false);
   if (!donate || !shownAddress(donate.address)) return null;
   return (
     <>
-      <button className="support-btn" onClick={() => setOpen(true)} title="This page runs on donations">
+      <button className={className} onClick={() => setOpen(true)} title="This page runs on donations">
         <span className="hrt" aria-hidden>
           ♥
         </span>
@@ -121,7 +123,7 @@ function SupportPanel({ onClose }: { onClose: () => void }) {
           Keep the heartbeat going
         </h2>
         <p className="muted">
-          This page is free: no ads, no sign-up, no trackers. Crypto, stock and metal prices load from
+          This page is free and open source: no ads, no sign-up, no trackers. Crypto, stock and metal prices load from
           Hyperliquid&apos;s public API, straight into your browser. Vestige closes on December 31, and we&apos;re
           building what comes next, in the open. Donations pay for the block data and the servers.
         </p>
