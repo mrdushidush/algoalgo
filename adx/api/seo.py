@@ -14,9 +14,11 @@ block before </body>: the coin's numbers from the asset table
 trades (web/src/components/CoinView.tsx).
 
 A coin is indexed if it holds at least MIN_TVL_USD in its pools and isn't a
-look-alike (not on Tinyman's list, with a listed coin's ticker or name): a
-fake "USDC" must not get a page titled "USDC price". The rest are noindex,
-and /sitemap.xml lists the home page, /assets and the indexed coins.
+look-alike (not on Tinyman's list, with a ticker or name that reads as a
+listed coin's: adx.market.lookalike): a fake "USDC" must not get a page
+titled "USDC price", nor a button to buy it. The rest are noindex, and
+/sitemap.xml lists the home page, /assets and the indexed coins. A shared
+link to a coin that isn't on the list says so.
 
 The exported files come from ADX_SITE_DIR (the release the site's symlink
 points at, read again when it moves); the site's URL from ADX_SITE_URL, or
@@ -36,6 +38,7 @@ from adx.api.compat import Row, pool_value_algo
 from adx.decode.swap import (PACT_V2_PROTOCOLS, PROTOCOL_NAMES, PROTOCOL_PACT,
                              PROTOCOL_PACT_STABLE, PROTOCOL_TINYMAN_V2)
 from adx.market.assets import ALGO, USDC
+from adx.market.lookalike import skeletons
 
 MIN_TVL_USD = 1000.0     # the page's own line between a coin and dust
 TOP_POOLS = 5            # pools named in a coin's About block
@@ -136,13 +139,13 @@ class Coin:
 
 
 def listed_names(rows: dict[int, Row], assets) -> set[str]:
-    """Tickers and names of the coins on Tinyman's list (and ALGO's),
-    normalized: an unlisted coin that takes one is a look-alike."""
-    out = {"algo", "algorand"}
+    """What the tickers and names of the coins on Tinyman's list (and
+    ALGO's) read as: an unlisted coin that reads as one is a look-alike."""
+    out = set(skeletons("ALGO") | skeletons("Algorand"))
     for r in rows.values():
         a = assets.get(r.id)
         if a is not None and a.listed:
-            out.update(n for n in (_norm(r.ticker), _norm(r.name)) if n)
+            out |= skeletons(r.ticker) | skeletons(r.name)
     return out
 
 
@@ -187,7 +190,7 @@ def describe(r: Row, ing, listed: set[str]) -> Coin:
         pools=lines[:TOP_POOLS], pool_count=len(lines), venues=venues,
         market_cap=usd(r.market_cap_algo()), fdv=usd(r.fdv_algo()),
         circulating=r.circulating, supply=r.supply, created=r.created_at,
-        lookalike=not is_listed and bool({_norm(ticker), _norm(name)} & listed),
+        lookalike=not is_listed and bool((skeletons(ticker) | skeletons(name)) & listed),
     )
 
 
@@ -223,11 +226,13 @@ def trade_at(aid: int, ing) -> dict | None:
 def numbers(c: Coin, r: Row, ing) -> dict:
     """The key numbers under a coin's price, in USD (None: unknown): its
     price now and a day ago, volume over a day, TVL, market cap, when it was
-    created (unix s), whether it's on Tinyman's list, and where to trade it."""
+    created (unix s), whether it's on Tinyman's list, whether it passes for a
+    coin that is, and where to trade it (a look-alike: nowhere)."""
     then = r.then.get("1d")
     return {"p": c.usd, "then_1d": then[0] if then else None, "v_1d": round(c.volume_1d, 2),
             "tvl": c.tvl, "mc": c.market_cap, "created": c.created or None,
-            "listed": c.listed, "trade": trade_at(c.id, ing)}
+            "listed": c.listed, "lookalike": c.lookalike,
+            "trade": None if c.lookalike else trade_at(c.id, ing)}
 
 
 def _and(items: list[str]) -> str:
@@ -259,7 +264,13 @@ def description(c: Coin) -> str:
     if c.tvl:
         on = f" on {_and(c.venues)}" if c.venues else ""
         parts.append(f"TVL {compact(c.tvl)}{on}")
-    return ", ".join(parts) + ". Live chart and every swap as it lands. Free, no sign-up."
+    if c.lookalike:
+        warn = f"Not the verified coin of that name, asset id {c.id}. "
+    elif not c.listed:
+        warn = f"Unverified, asset id {c.id}. "
+    else:
+        warn = ""
+    return warn + ", ".join(parts) + ". Live chart and every swap as it lands. Free, no sign-up."
 
 
 def about_html(c: Coin, now: int) -> str:
@@ -276,6 +287,9 @@ def about_html(c: Coin, now: int) -> str:
                + f" is Algorand Standard Asset {c.id}")
         if c.listed:
             who += ", on Tinyman's verified list."
+        elif c.lookalike:
+            who += (". It has the name of a coin on Tinyman's verified list and is not that "
+                    f"coin: check the id ({c.id}) before you trade it.")
         else:
             who += (". It is not on Tinyman's verified list: anyone can give an asset any "
                     f"name, so check that its id is {c.id} before you trade it.")

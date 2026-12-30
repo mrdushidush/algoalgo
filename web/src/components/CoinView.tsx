@@ -204,6 +204,11 @@ export function CoinView({ id }: { id: number }) {
               {!n.listed && <span className="coin-warn">⚠ Unverified: anyone can copy a name. Check that the id is {id}.</span>}
             </div>
           )}
+          {n?.lookalike && (
+            <div className="coin-buy">
+              <span className="coin-warn">⚠ Same name as a verified coin, but not that coin. Its id is {id}.</span>
+            </div>
+          )}
         </div>
       </section>
 

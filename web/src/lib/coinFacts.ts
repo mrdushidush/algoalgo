@@ -18,6 +18,7 @@ export type CoinNumbers = {
   mc: number | null; // null: unknown, or past what its liquidity can back
   created: number | null; // unix s
   listed: boolean; // on Tinyman's public list
+  lookalike?: boolean; // not on it, with a name that reads as one that is: no trade link
   trade: TradeAt | null;
 };
 

@@ -14,6 +14,7 @@ from adx.db.store import Busy
 from adx.decode.swap import (PROTOCOL_PACT, PROTOCOL_STAMM_V2, PROTOCOL_TINYMAN_V1_1,
                              PROTOCOL_TINYMAN_V2)
 from adx.market.assets import ALGO, USDC
+from adx.market.lookalike import skeletons
 from adx.market.pools import Pool
 from tests.test_compat import T0, X, Y, FakeStore, addr, market, settings
 
@@ -217,7 +218,8 @@ async def test_the_key_numbers_and_where_it_trades_deepest(tmp_path):
     n = r.json()["numbers"]
     assert n["trade"] == {"dex": "pact", "with": ALGO}
     assert n["p"] > 0 and n["tvl"] > 4_000 and n["v_1d"] >= 0
-    assert set(n) == {"p", "then_1d", "v_1d", "tvl", "mc", "created", "listed", "trade"}
+    assert set(n) == {"p", "then_1d", "v_1d", "tvl", "mc", "created", "listed", "lookalike",
+                      "trade"}
     assert n["listed"] is True
     # Deeper pools on the DEXes without a link change nothing.
     for i, proto in ((6, PROTOCOL_STAMM_V2), (7, PROTOCOL_TINYMAN_V1_1)):
@@ -246,3 +248,41 @@ async def test_the_trade_link_prefers_a_pool_with_algo_or_usdc():
     odd.reserve_a = odd.reserve_b = 80_000 * 10**6
     ing.prices.refresh()
     assert seo.trade_at(X, ing) == {"dex": "tinyman", "with": Z}
+
+
+async def test_a_look_alike_gets_no_trade_link_and_says_what_it_is(tmp_path):
+    ing = deep_market()
+    z = ing.assets.get(Z)
+    for ticker in ("X-X", "\u0425\u0425", "ＸＸ", "x\u200bx 🚀"):      # Cyrillic, full-width, padded
+        z.ticker = ticker
+        page, about, sitemap = await get(ing, tmp_path, f"/coin?id={Z}", f"/v1/assets/{Z}/about",
+                                         "/sitemap.xml")
+        n = about.json()["numbers"]
+        assert (n["lookalike"], n["listed"], n["trade"]) == (True, False, None), ticker
+        assert f"Not the verified coin of that name, asset id {Z}." in head_of(page.text)
+        assert "noindex" in head_of(page.text) and f"id={Z}<" not in sitemap.text
+        assert "is not that coin: check the id" in about.json()["html"]
+
+
+async def test_an_unlisted_coin_of_its_own_name_is_only_unverified(tmp_path):
+    ing = deep_market()
+    ing.assets.get(Z).ticker = "ZED"
+    page, about, sitemap = await get(ing, tmp_path, f"/coin?id={Z}", f"/v1/assets/{Z}/about",
+                                     "/sitemap.xml")
+    n = about.json()["numbers"]
+    assert (n["lookalike"], n["trade"]) == (False, {"dex": "pact", "with": ALGO})
+    assert f'content="Unverified, asset id {Z}. ZED on Algorand' in head_of(page.text)
+    assert "noindex" not in head_of(page.text) and f"id={Z}<" in sitemap.text
+
+
+def test_names_that_read_the_same():
+    def same(a, b):
+        return bool(skeletons(a) & skeletons(b))
+
+    for fake in ("USD\u0421", "ＵＳＤＣ", "U$DC", "$USDC", "USDC\U0001F680", "ÚSDC", "US\u200bDC",
+                 "\u202eUSDC", "\ua4f4\ua4e2\ua4d3\ua4da", "usdc.", "\U0001d414\U0001d412DC"):
+        assert same("USDC", fake), ascii(fake)
+    assert same("ALGO", "A1G0") and same("ALGO", "\u13aaLGO") and same("goBTC", "g\u043eBTC")
+    assert same("mALGO", "rnALGO") and same("US\u20ae", "USDT") is False and same("US\u20ae", "UST")
+    for other in ("USD", "USDC2", "goUSD", "USDt", "", None, "🚀"):
+        assert not same("USDC", other), other
