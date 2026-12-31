@@ -103,7 +103,7 @@ Settings (env or a gitignored `.env` at the repo root, all optional):
 | `ADX_TRUST_PROXY` | off. Behind a reverse proxy, take the client IP from `X-Forwarded-For` (memory only: caps ids per IP a day) |
 | `ADX_COMPAT_PREFIX` | `/api`: where the Vestige-compatible API is served. Empty: not served |
 | `ADX_ENRICH` | on (with a database): read asset roles and creation, and pools' LP info, for that API. `0` turns it off |
-| `ADX_INDEXER_URL` | `https://mainnet-idx.4160.nodely.dev`: where asset roles and creation rounds are read |
+| `ADX_INDEXER_URL`, `ADX_INDEXER_TOKEN` | `https://mainnet-idx.4160.nodely.dev`, no token: where asset roles and creation rounds are read |
 | `ADX_ENRICH_DAILY_REQUESTS` | `15000`: the enricher's own daily cap, for algod and the indexer each (the follower's cap is untouched) |
 
 The web app reads `NEXT_PUBLIC_API_URL` (default `http://127.0.0.1:8400`) and `NEXT_PUBLIC_SITE_URL` (the public address, for the share card's absolute URLs; default `http://localhost:3000`).

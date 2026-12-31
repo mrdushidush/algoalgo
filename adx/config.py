@@ -112,6 +112,7 @@ class Settings:
     # (adx.market.enrich), each source on its own daily cap of requests.
     indexer_url: str = field(default_factory=lambda: _env(
         "INDEXER_URL", "https://mainnet-idx.4160.nodely.dev"))
+    indexer_token: str = field(default_factory=lambda: _env("INDEXER_TOKEN", "").strip())
     enrich: bool = field(default_factory=lambda: _env("ENRICH", "1") in ("1", "true", "yes"))
     enrich_daily_requests: int = field(default_factory=lambda: int(_env(
         "ENRICH_DAILY_REQUESTS", "15000")))

@@ -196,7 +196,7 @@ def _history(args) -> None:
                  if settings.dsn else None)
         try:
             if args.step == "fetch":
-                idx = Algod(settings.indexer_url, usage=Usage(
+                idx = Algod(settings.indexer_url, settings.indexer_token, usage=Usage(
                     args.max_requests, int(args.max_gb * 1e9)), max_rate=args.rate)
                 try:
                     first, last = await rounds(store)

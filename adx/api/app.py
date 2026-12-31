@@ -190,7 +190,8 @@ def create_app(settings: Settings) -> FastAPI:
         if store is not None and settings.enrich and settings.compat_prefix:
             cap = settings.enrich_daily_requests
             enrich_clients = [Algod(settings.algod_url, settings.algod_token, usage=Usage(cap)),
-                              Algod(settings.indexer_url, usage=Usage(cap))]
+                              Algod(settings.indexer_url, settings.indexer_token,
+                                    usage=Usage(cap))]
             app.state.enricher = Enricher(store, *enrich_clients, follower=ingest)
             tasks.append(asyncio.create_task(app.state.enricher.run(), name="enrich"))
         for task in tasks:
