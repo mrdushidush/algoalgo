@@ -13,8 +13,14 @@ export function SiteAbout() {
       <p>
         AlgoAlgo shows every swap on Algorand&apos;s decentralized exchanges, Tinyman, Pact and LiquiHog, as each block lands, about every 3
         seconds. Every Algorand Standard Asset traded there gets a live price in ALGO and USD, a chart, its volume, TVL and market cap, and
-        whale trades, arbitrage cycles and liquidations are called out as they happen. It reads Algorand mainnet itself. Free, with no
-        sign-up and no wallet needed.
+        whale trades, arbitrage cycles and liquidations are called out as they happen. Free, with no sign-up and no wallet needed.
+      </p>
+      <p>
+        It reads every block of Algorand mainnet itself, through{" "}
+        <a className="link" href="https://nodely.io" target="_blank" rel="noopener noreferrer">
+          Nodely
+        </a>
+        &apos;s API, which they give to public goods projects like this one for free. Thank you!
       </p>
       <p>
         <Link className="link" href="/assets">
