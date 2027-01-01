@@ -4,7 +4,7 @@
   <a href="https://algoalgo.algo.xyz"><img src="media/live.gif" width="100%" alt="AlgoAlgo live: the Algorand heartbeat beats with each block, trades slide into the tape and the pond's coins pulse as they trade; then the Crypto section, live from Hyperliquid"></a>
 </p>
 
-Live at https://algoalgo.algo.xyz. A live Algorand DEX explorer with charts, plus a free Vestige-compatible API for market data. Built as Vestige closes (2026-12-31). It shows and explains trades; it doesn't make them: there is no swap aggregator.
+Live at https://algoalgo.algo.xyz. A live Algorand DEX explorer with charts, plus a free Vestige-compatible API for market data. Built as Vestige closed (2026-12-31). It shows and explains trades; it doesn't make them: there is no swap aggregator.
 
 - The Vestige-compatible API, what it serves and where it differs: [docs/compat.md](https://github.com/mrdushidush/algoalgo/blob/main/docs/compat.md)
 - Vestige Labs' own API v4 spec, saved 2026-12-03 for the compatibility tests: [docs/vestige-openapi-v4.json](https://github.com/mrdushidush/algoalgo/blob/main/docs/vestige-openapi-v4.json)
@@ -106,7 +106,7 @@ Settings (env or a gitignored `.env` at the repo root, all optional):
 | `ADX_TRUST_PROXY` | off. Behind a reverse proxy, take the client IP from `X-Forwarded-For` (memory only: caps ids per IP a day) |
 | `ADX_COMPAT_PREFIX` | `/api`: where the Vestige-compatible API is served. Empty: not served |
 | `ADX_ENRICH` | on (with a database): read asset roles and creation, and pools' LP info, for that API. `0` turns it off |
-| `ADX_INDEXER_URL` | `https://mainnet-idx.4160.nodely.dev`: where asset roles and creation rounds are read |
+| `ADX_INDEXER_URL`, `ADX_INDEXER_TOKEN` | `https://mainnet-idx.4160.nodely.dev`, no token: where asset roles and creation rounds are read |
 | `ADX_ENRICH_DAILY_REQUESTS` | `15000`: the enricher's own daily cap, for algod and the indexer each (the follower's cap is untouched) |
 
 The web app reads `NEXT_PUBLIC_API_URL` (default `http://127.0.0.1:8400`) and `NEXT_PUBLIC_SITE_URL` (the public address, for the share card's absolute URLs; default `http://localhost:3000`).
